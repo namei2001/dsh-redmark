@@ -42,13 +42,22 @@ the note prefilled.
 Quotes and notes render with their structure intact rather than as one flat run
 of text.
 
+A saved passage carries two copies of what you picked: `quote`, the flat text
+the jump resolves against, and `rich`, the same passage with its block structure
+written back out as Markdown. The transcript's own DOM is the source — the text
+range alone is not enough, because a browser's `Range.toString()` emits a single
+newline between a heading and its paragraph and drops list markers entirely.
+Bookmarks saved before `rich` existed keep working: they render their flat quote.
+
+- Headings, bullet and ordered lists, block quotes, pipe tables and horizontal
+  rules render as themselves; nested lists keep their own indentation, a
+  soft-wrapped item stays aligned under its own first line, and tables scroll
+  sideways when too wide.
 - Code blocks render as flat monospace inside the card — no sub-panel, no border,
   no per-block control — and wrap with the text around them.
 - ASCII diagrams (box-drawing frames, aligned trees, pipe arrows) are the one
   exception: folding box art to pane width shreds it, so a diagram keeps its line
   breaks and scrolls sideways (thin scrollbar, no frame or fill).
-- Headings, bullet and ordered lists, block quotes, pipe tables and horizontal
-  rules render as themselves; tables scroll sideways when too wide.
 - Inline `` `code` ``, `**bold**`, `*italic*`, `[label](https://…)` and bare
   `http(s)://` URLs are recognised. Only `http:` and `https:` links become
   clickable; any other scheme stays plain text.

@@ -31,7 +31,7 @@ from `localStorage` when it is absent (apply() logs
 - `persist()` writes atomically via a temp file plus `rename`, serialized
   through a write chain.
 - Records are sanitized server-side; `MAX_LIST = 500`, `MAX_NOTE = 8000`,
-  `QUOTE = 3000`.
+  `QUOTE = 3000`, `RICH = 3000`.
 - Erasing all bookmarks keeps a `.erased-<timestamp>` backup.
 - A failed write returns `507`, which the Web half treats as "not durable" and
   keeps the in-memory/localStorage copy authoritative.
@@ -62,8 +62,16 @@ inject = ['slots','locale','layout','uiWorkspace','sidebarRightTabs','sidebarRig
   list is only mirrored when `explicit === true`. Failed mirrors are retried by
   `flushMirror` on a 15 s interval.
 - Bookmark kinds: `text` and `turn`. A record carries `{id, turn, seq, note,
-  createdAt, kind, nodeKey, quote(≤MAX_QUOTE), start, end, prefix(≤40), suffix(≤40),
-  sessionTitle(≤120)}`.
+  createdAt, kind, nodeKey, quote(≤MAX_QUOTE), rich(≤MAX_RICH), start, end,
+  prefix(≤40), suffix(≤40), sessionTitle(≤120)}`.
+- `rich` is the structural copy of a picked passage, written as Markdown by
+  `selectionRichText(range)` from `range.cloneContents()`: headings, bullet and
+  ordered lists, block quotes, pipe tables, fences and inline emphasis are
+  reconstructed from the element tree. It exists because `Range.toString()` emits
+  a single newline between blocks and drops every list marker, so a passage could
+  not be re-parsed into the shape the reader selected. `quote` remains the anchor
+  the jump resolves against; `rich` is display-only, optional on older records,
+  and `passageText(bm)` falls back to `quote` whenever it is missing or empty.
 
 ### Slots
 

@@ -106,7 +106,7 @@ test('the row editor saves on the chord, wraps on Enter, and never rewrites anch
   assert.doesNotMatch(src, /updateBookmark\([^)]*nodeKey/)
   // The quoted passage stays readable while editing, rendered by the same
   // formatter as the card, and is never folded there.
-  assert.match(src, /h\(FormattedText, \{ text: bm\.quote, variant: 'quote', foldable: false \}\)/)
+  assert.match(src, /h\(FormattedText, \{ text: passageText\(bm\), variant: 'quote', foldable: false \}\)/)
 })
 
 test('both halves agree on the quote cap', () => {
@@ -180,6 +180,50 @@ test('the card body is a focusable div, not a button wrapping links', () => {
   // transcript cannot make the whole bookmark list dead to clicks.
   assert.match(src, /if \(hasLiveSelection\(row\)\) return/)
   assert.doesNotMatch(src, /if \(hasLiveSelection\(\)\) return/)
+})
+
+test('a captured passage carries its block structure without touching the anchor', () => {
+  const client = read('client.js')
+  // Captured on both sides of the seam: the transcript's element tree is turned
+  // into Markdown, because Range.toString() only ever emits a single newline
+  // between blocks and no list or heading markers at all.
+  assert.match(client, /function selectionRichText\(range\)/)
+  assert.match(client, /range\.cloneContents\(\)/)
+  assert.match(client, /function richNode\(el, out, prefix\)/)
+  // The tag table is the thing that makes an element tree into Markdown, so it
+  // is asserted by its real shape rather than one escaped spelling.
+  assert.match(client, /const RICH_INLINE = \{ STRONG: '\*\*'/)
+  assert.match(client, /const RICH_BLOCKS = \{/)
+  for (const tag of ['H1: 1', 'BLOCKQUOTE: 1', 'TABLE: 1', 'PRE: 1']) {
+    const re = new RegExp(tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    assert.ok(re.test(client), 'structure capture is missing ' + tag)
+  }
+  // The structural copy is display-only and capped like the passage it describes.
+  assert.match(client, /const MAX_RICH = \d+/)
+  assert.match(client, /rich: rich !== '' && rich !== quote \? rich\.slice\(0, MAX_RICH\) : undefined/)
+  // A fence must never be left open by truncation, or the tail renders as code.
+  assert.match(client, /if \(fences % 2 === 1\) text \+= '\\n```'/)
+  // The anchor fields are untouched by this change.
+  assert.match(client, /quote: quote\.slice\(0, MAX_QUOTE\)/)
+  assert.match(client, /const offs = measureOffsets\(nodeEl, range\)/)
+
+  const host = read('index.js')
+  assert.match(host, /const RICH = \d+/)
+  assert.match(host, /rich: clipText\(raw\.rich, RICH\)/)
+})
+
+test('a bookmark without structure degrades to its plain quote', () => {
+  const client = read('client.js')
+  // One resolver owns the decision, so the editor and the card cannot disagree.
+  assert.match(client, /function passageText\(bm\)/)
+  assert.match(client, /const rich = typeof bm\.rich === 'string' \? bm\.rich\.trim\(\) : ''/)
+  assert.match(client, /return rich !== '' \? rich : quote/)
+  // Both render sites go through it.
+  const uses = client.match(/text: passageText\(bm\)/g) || []
+  assert.equal(uses.length, 2, 'the editor and the card must both render passageText(bm)')
+  assert.doesNotMatch(client, /text: bm\.quote/)
+  // Older entries simply have no `rich` field, and that is a supported state.
+  assert.match(client, /rich: typeof raw\.rich === 'string' \? raw\.rich\.slice\(0, MAX_RICH\) : undefined/)
 })
 
 test('legacy localStorage keys and mirror files are adopted, not dropped', () => {

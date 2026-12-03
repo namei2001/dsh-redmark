@@ -51,6 +51,7 @@ trigger — see the [optimization history](#jump-back--follow-tail-guard-optimiz
 | --- | --- |
 | Turn bookmarks | Bookmark an assistant reply from its message toolbar (order 40); stores `turn` / `seq` / note |
 | Text-range bookmarks | Highlight a selection via the CSS Custom Highlight API; stores quote, offsets, and prefix/suffix context; lands on the quoted passage, not the whole turn |
+| Structure-preserving capture | The transcript's element tree is rebuilt as Markdown beside the flat quote (`rich`), so a selected heading, list and paragraph come back as a heading, a list and a paragraph instead of one run of text |
 | Formatted passages | Quotes and notes render with structure — fenced code, ASCII diagrams, headings, lists, block quotes, tables, rules, inline code/bold/italics/links — instead of one flat run of text |
 | Edit in place | Pencil button on every card; `Enter` wraps, `Cmd/Ctrl+Enter` saves, `Escape` cancels; only the note is writable |
 | Dedicated panel | `sidebar.panellist` + main panel + right-side tab, multiple entry points |

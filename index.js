@@ -42,6 +42,9 @@ const MAX_NOTE = 8000
  * tighter than the picker would store a passage the client never recorded, and
  * the bookmark would then fail to resolve. */
 const QUOTE = 3000
+/* Mirrors `MAX_RICH` in client.js: the structural copy of a passage. Purely for
+ * display, so it is capped like the passage it describes. */
+const RICH = 3000
 /* Refuse to let a forged session id grow the file without bound. */
 const MAX_DB_BYTES = 16 * 1024 * 1024
 const SESSION_ID = /^[A-Za-z0-9_.:@-]{1,160}$/
@@ -195,6 +198,11 @@ function sanitize(list) {
       end: Number.isSafeInteger(raw.end) ? raw.end : undefined,
       prefix: clipText(raw.prefix, 40),
       suffix: clipText(raw.suffix, 40),
+      /* The transcript's block structure for a picked passage, as Markdown.
+         Display only: the jump resolves against `quote` plus the offsets, so a
+         missing or stale `rich` degrades to the plain quote instead of breaking
+         the anchor. */
+      rich: clipText(raw.rich, RICH),
       sessionTitle: clipText(raw.sessionTitle, 120),
     })
     if (out.length >= MAX_LIST) break

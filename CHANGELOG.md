@@ -5,6 +5,38 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.3.0] - 2026-12-03
+
+### Added
+- A saved passage now keeps the shape it was picked in. `selectionRichText(range)`
+  walks `range.cloneContents()` and rebuilds the transcript's element tree as
+  Markdown — headings, bullet and ordered lists (including nesting and the `start`
+  attribute), block quotes, pipe tables, fenced blocks and inline emphasis — and
+  stores it beside the flat quote as `rich` (≤3000 chars, capped identically on
+  both halves).
+- `passageText(bm)` is the single resolver the editor and the card both call: it
+  returns `rich` when present and falls back to `quote` otherwise, so a bookmark
+  saved before this release, or one whose mirror copy lost the field, renders
+  exactly as it did.
+
+### Fixed
+- A selected heading with a list under it used to reach the card as one flat run
+  of text. The capture only ever had `Range.toString()`, and a browser emits a
+  single newline between blocks while dropping every `#`, `- ` and `1. ` marker —
+  the element tree held the structure and it was being thrown away. The card now
+  receives real block boundaries and renders a heading as a heading, each list as
+  its own list, and each paragraph as its own paragraph.
+- A wrapped list item started its continuation line under the marker instead of
+  under the item text. Nested lists also ran into their parent item.
+- Truncating a captured passage at the cap could cut a code fence in half and
+  leave the closing marker off; the capture now counts fences and closes an odd
+  one.
+
+### Compatibility
+- The anchor contract is unchanged: `quote`, `start`, `end`, `prefix`, `suffix`
+  and `nodeKey` are written exactly as before and remain what the jump resolves
+  against. `rich` is display-only and never consulted while locating a passage.
+
 ## [4.2.1] - 2026-12-03
 
 ### Changed

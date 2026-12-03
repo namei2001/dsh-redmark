@@ -51,6 +51,10 @@ window.__ModuleLoader__.load({
     const ENDPOINT = '/dsh-redmark'
     /* Kept in step with the host cap so the mirror never truncates silently. */
     const MAX_LIST = 500
+    /* The structured copy of a picked passage (see `selectionRichText`). It is
+       display-only — the anchor is `quote` — so it gets the same budget as the
+       passage itself rather than a separate one. */
+    const MAX_RICH = 3000
     /* 8000 characters is roughly a page of prose. The cap only guards the
        mirror and localStorage: a note that hits it is clipped, never rejected,
        and `writeLocal` keeps an in-memory copy when the quota refuses the
@@ -303,6 +307,9 @@ window.__ModuleLoader__.load({
           end: Number.isSafeInteger(raw.end) ? raw.end : undefined,
           prefix: typeof raw.prefix === 'string' ? raw.prefix.slice(0, 40) : undefined,
           suffix: typeof raw.suffix === 'string' ? raw.suffix.slice(0, 40) : undefined,
+          /* The transcript's block structure, captured as Markdown. Optional:
+             bookmarks saved before it existed simply render their `quote`. */
+          rich: typeof raw.rich === 'string' ? raw.rich.slice(0, MAX_RICH) : undefined,
           sessionTitle: typeof raw.sessionTitle === 'string' ? raw.sessionTitle.slice(0, 120) : undefined,
         })
         if (out.length >= MAX_LIST) {
@@ -2781,6 +2788,10 @@ window.__ModuleLoader__.load({
          indent and runs of empty lines are normalised away. */
       const quote = normalizeBlockText(String(range.toString() || ''))
       if (quote.length < 1) return null
+      /* The same passage, but with its block structure written back out as
+         Markdown. `quote` stays the anchor and is what the jump resolves
+         against; `rich` only feeds the renderer. */
+      const rich = selectionRichText(range)
       const offs = measureOffsets(nodeEl, range)
       const full = nodeEl.textContent || ''
       return {
@@ -2795,6 +2806,7 @@ window.__ModuleLoader__.load({
           start: offs.start,
           end: offs.end,
           quote: quote.slice(0, MAX_QUOTE),
+          rich: rich !== '' && rich !== quote ? rich.slice(0, MAX_RICH) : undefined,
           prefix: full.slice(Math.max(0, offs.start - 32), offs.start),
           suffix: full.slice(offs.end, offs.end + 32),
           note: '',
@@ -3943,6 +3955,219 @@ const ICON_PATHS = {
         || QUOTE_LINE.test(line) || BULLET.test(line) || ORDERED.test(line)
     }
 
+    /* ------------------------------------------------------------------ */
+    /* structure capture: a picked passage keeps the shape it had        */
+    /* ------------------------------------------------------------------ */
+
+    /* `Range.toString()` cannot carry structure. The browser inserts exactly one
+     * line break where the range meets a block boundary, and the marker that
+     * makes a heading or a list item what it is lives in the element, not in any
+     * text node — so a passage that reads on the left as a heading followed by a
+     * three-item list arrives as "heading\na\nb\nc": one paragraph, no list, no
+     * heading. That is why a captured card looked cramped compared with the
+     * transcript it came from.
+     *
+     * The clone of the range keeps the elements, so the structure is recovered by
+     * walking that clone and writing Markdown back out. This is a display aid
+     * only: the jump still resolves against `quote` and the saved offsets, and a
+     * bookmark saved before this existed simply renders its `quote`. */
+
+    const RICH_HEADINGS = { H1: 1, H2: 2, H3: 3, H4: 4, H5: 5, H6: 6 }
+    const RICH_INLINE = { STRONG: '**', B: '**', EM: '*', I: '*', CODE: '`', DEL: '~~', S: '~~' }
+    /* Block-level containers worth stopping at. Anything else is treated as
+       inline content of whatever block contains it. */
+    const RICH_BLOCKS = {
+      P: 1, DIV: 1, SECTION: 1, ARTICLE: 1, HEADER: 1, FOOTER: 1, MAIN: 1,
+      UL: 1, OL: 1, LI: 1, DL: 1, DT: 1, DD: 1, TABLE: 1, THEAD: 1, TBODY: 1,
+      TFOOT: 1, TR: 1, PRE: 1, BLOCKQUOTE: 1, FIGURE: 1, FIGCAPTION: 1,
+      H1: 1, H2: 1, H3: 1, H4: 1, H5: 1, H6: 1, HR: 1,
+    }
+
+    /* One element's subtree as inline Markdown. Only ever called on a subtree
+     * that holds no further block, so the result is one paragraph's worth. */
+    function richInline(node) {
+      if (!node) return ''
+      if (node.nodeType === 3) return node.nodeValue || ''
+      if (node.nodeType !== 1) return ''
+      const tag = node.tagName
+      const kids = () => Array.prototype.map.call(node.childNodes, richInline).join('')
+      if (tag === 'BR') return '\n'
+      if (tag === 'IMG') {
+        let alt = ''
+        try { alt = node.getAttribute('alt') || '' } catch { alt = '' }
+        return alt
+      }
+      if (tag === 'A') {
+        const inner = kids()
+        if (inner === '') return ''
+        let href = ''
+        try { href = node.getAttribute('href') || '' } catch { href = '' }
+        /* Same rule as the renderer: only http(s) survives as a link, so the
+           captured text and the rendered text agree. */
+        return href !== '' && SAFE_HREF.test(href) ? '[' + inner + '](' + href + ')' : inner
+      }
+      const wrap = RICH_INLINE[tag]
+      if (wrap) {
+        const inner = kids()
+        if (inner === '') return ''
+        /* A backtick span whose text already contains a backtick would close
+           early and leak the rest as literal punctuation. */
+        if (wrap === '`' && inner.indexOf('`') >= 0) return inner
+        return wrap + inner + wrap
+      }
+      return kids()
+    }
+
+    function richHasBlock(el) {
+      for (let i = 0; i < el.children.length; i += 1) {
+        if (RICH_BLOCKS[el.children[i].tagName]) return true
+      }
+      return false
+    }
+
+    function richPush(out, lines, prefix) {
+      if (lines.length === 0) return
+      for (const line of lines) out.push(line === '' ? '' : prefix + line)
+    }
+
+    /* Walk one element, appending finished lines (already prefixed) to `out`. */
+    function richNode(el, out, prefix) {
+      const tag = el.tagName
+      if (tag === 'HR') { out.push((prefix + '---').trim()); out.push(''); return }
+
+      const level = RICH_HEADINGS[tag]
+      if (level) {
+        const text = richInline(el).replace(/\s+/g, ' ').trim()
+        if (text !== '') out.push(prefix + '#'.repeat(level) + ' ' + text)
+        out.push('')
+        return
+      }
+
+      if (tag === 'PRE') {
+        /* Fenced code keeps its own whitespace, including the blank lines that
+           a selection may have picked up at either end. */
+        const code = String(el.textContent || '').replace(/^\n+|\s+$/g, '')
+        if (code !== '') {
+          out.push(prefix + '```')
+          for (const line of code.split('\n')) out.push(line === '' ? '' : prefix + line)
+          out.push(prefix + '```')
+        }
+        out.push('')
+        return
+      }
+
+      if (tag === 'TABLE') {
+        const rows = []
+        for (const tr of el.querySelectorAll('tr')) {
+          const cells = []
+          for (const cell of tr.children) {
+            if (cell.tagName !== 'TD' && cell.tagName !== 'TH') continue
+            cells.push(richInline(cell).replace(/\s+/g, ' ').replace(/\|/g, '\\|').trim())
+          }
+          if (cells.length > 0) rows.push(cells)
+        }
+        if (rows.length > 0) {
+          out.push(prefix + '| ' + rows[0].join(' | ') + ' |')
+          out.push(prefix + '|' + rows[0].map(() => ' --- ').join('|') + '|')
+          for (let r = 1; r < rows.length; r += 1) {
+            out.push(prefix + '| ' + rows[r].join(' | ') + ' |')
+          }
+        }
+        out.push('')
+        return
+      }
+
+      if (tag === 'BLOCKQUOTE') {
+        const inner = []
+        for (const child of el.children) richNode(child, inner, '')
+        if (inner.length === 0) richPush(out, String(el.textContent || '').split('\n'), prefix + '> ')
+        else {
+          for (const line of inner) out.push(line === '' ? '' : prefix + '> ' + line)
+        }
+        out.push('')
+        return
+      }
+
+      if (tag === 'UL' || tag === 'OL') {
+        const ordered = tag === 'OL'
+        let index = 1
+        try {
+          const declared = parseInt(el.getAttribute('start'), 10)
+          if (Number.isSafeInteger(declared) && declared > 0) index = declared
+        } catch { index = 1 }
+        for (const li of el.children) {
+          if (li.tagName !== 'LI') continue
+          const marker = ordered ? (index + '. ') : '- '
+          index += 1
+          /* An <li> can hold inline text plus a nested list. Emit its own text
+             first, then the nested blocks one indent deeper, so a sub-list does
+             not glue itself onto the parent's line. */
+          if (richHasBlock(li)) {
+            const own = []
+            for (const child of li.childNodes) {
+              if (child.nodeType === 1 && RICH_BLOCKS[child.tagName]) continue
+              own.push(richInline(child))
+            }
+            const head = own.join('').replace(/\s+/g, ' ').trim()
+            if (head !== '') out.push(prefix + marker + head)
+            for (const child of li.children) {
+              if (!RICH_BLOCKS[child.tagName]) continue
+              richNode(child, out, prefix + '  ')
+            }
+          } else {
+            const text = richInline(li).replace(/[ \t]+/g, ' ').trim()
+            if (text !== '') {
+              /* A multi-line item keeps its continuation lines aligned under the
+                 text rather than under the marker. */
+              const rows = text.split('\n')
+              out.push(prefix + marker + rows[0])
+              for (let r = 1; r < rows.length; r += 1) {
+                out.push(rows[r] === '' ? '' : prefix + '  ' + rows[r])
+              }
+            }
+          }
+        }
+        out.push('')
+        return
+      }
+
+      /* A generic container: recurse while it still holds blocks, otherwise it
+         is one paragraph's worth of inline content. */
+      if (richHasBlock(el)) {
+        for (const child of el.children) richNode(child, out, prefix)
+        return
+      }
+      const text = richInline(el).replace(/[ \t]+$/gm, '')
+      if (text.trim() === '') return
+      richPush(out, text.split('\n'), prefix)
+      out.push('')
+    }
+
+    /* Markdown for a picked Range, or '' when there is nothing to say. */
+    function selectionRichText(range) {
+      if (!range || typeof range.cloneContents !== 'function') return ''
+      let clone = null
+      try { clone = range.cloneContents() } catch { return '' }
+      if (!clone) return ''
+      let holder = null
+      try {
+        holder = document.createElement('div')
+        holder.appendChild(clone)
+      } catch { return '' }
+      const out = []
+      try { richNode(holder, out, '') } catch { return '' }
+      let text = normalizeBlockText(out.join('\n'))
+      if (text.length > MAX_RICH) {
+        text = text.slice(0, MAX_RICH)
+        /* Never leave a fence open: the renderer would treat everything after it
+           as code, and the closing marker would come back as a stray line. */
+        let fences = 0
+        for (const line of text.split('\n')) if (FENCE_CLOSE.test(line)) fences += 1
+        if (fences % 2 === 1) text += '\n```'
+      }
+      return text
+    }
+
     function splitTableRow(line) {
       let s = line.trim()
       if (s[0] === '|') s = s.slice(1)
@@ -4201,6 +4426,18 @@ const ICON_PATHS = {
       return inlineNodes(text, prefix, 0)
     }
 
+    /* The text a card renders for its passage. `rich` carries the transcript's
+     * block structure as Markdown; a bookmark saved before it existed has only
+     * `quote`, and an older mirror entry may carry a stale or malformed `rich`
+     * for a passage that has since changed — so anything that is not a
+     * non-empty string falls back to `quote` rather than showing a blank card.
+     * `quote` itself is the anchor and stays untouched either way. */
+    function passageText(bm) {
+      const quote = typeof bm.quote === 'string' ? bm.quote : ''
+      const rich = typeof bm.rich === 'string' ? bm.rich.trim() : ''
+      return rich !== '' ? rich : quote
+    }
+
     function renderBlock(block, key) {
       if (block.kind === 'code' || block.kind === 'diagram') {
         /* Flat, not boxed. A card is already a surface; wrapping every code or
@@ -4344,7 +4581,7 @@ const ICON_PATHS = {
                both places, but never folded here -- it is the thing being
                annotated. */
             bm.kind === 'text' && bm.quote
-              ? h(FormattedText, { text: bm.quote, variant: 'quote', foldable: false })
+              ? h(FormattedText, { text: passageText(bm), variant: 'quote', foldable: false })
               : null,
             h('textarea', {
               className: 'dsh-bm-input dsh-bm-note-input dsh-bm-edit-input',
@@ -4430,7 +4667,7 @@ const ICON_PATHS = {
             h('span', { className: 'dsh-bm-time' }, fmtTime(bm.createdAt)),
           ),
           bm.kind === 'text' && bm.quote
-            ? h(FormattedText, { text: bm.quote, variant: 'quote', foldable: true })
+            ? h(FormattedText, { text: passageText(bm), variant: 'quote', foldable: true })
             : (bm.note
                 /* Rendered directly rather than inside a wrapper span: the
                    formatter already emits a block container, and a span around
@@ -4762,8 +4999,12 @@ body[data-ds-dark-theme]{
 .dsh-bm-fmt-h2{font-size:13.5px}
 .dsh-bm-fmt-h3{font-size:13px}
 .dsh-bm-fmt-h4,.dsh-bm-fmt-h5,.dsh-bm-fmt-h6{font-size:12.5px}
-.dsh-bm-fmt-list{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:3px}
+.dsh-bm-fmt-list{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:3px}
 .dsh-bm-fmt-list li{padding-left:2px;white-space:pre-wrap;overflow-wrap:break-word;word-break:normal}
+/* The marker sits in the ul's own padding, so a wrapped item line has to be
+   indented to line up under the item's first line instead of under the bullet. */
+.dsh-bm-fmt-list li > *{margin:0}
+.dsh-bm-fmt-list li ul,.dsh-bm-fmt-list li ol{margin:2px 0 0;padding-left:16px}
 .dsh-bm-fmt-quote > p{margin:0}
 .dsh-bm-fmt-bq > p{margin:0}
 .dsh-bm-fmt-rule{border:0;border-top:1px solid var(--bm-hairline,rgba(127,127,127,.34));margin:2px 0}
