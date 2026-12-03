@@ -51,6 +51,8 @@ trigger — see the [optimization history](#jump-back--follow-tail-guard-optimiz
 | --- | --- |
 | Turn bookmarks | Bookmark an assistant reply from its message toolbar (order 40); stores `turn` / `seq` / note |
 | Text-range bookmarks | Highlight a selection via the CSS Custom Highlight API; stores quote, offsets, and prefix/suffix context; lands on the quoted passage, not the whole turn |
+| Formatted passages | Quotes and notes render with structure — fenced code, ASCII diagrams, headings, lists, block quotes, tables, rules, inline code/bold/italics/links — instead of one flat run of text |
+| Edit in place | Pencil button on every card; `Enter` wraps, `Cmd/Ctrl+Enter` saves, `Escape` cancels; only the note is writable |
 | Dedicated panel | `sidebar.panellist` + main panel + right-side tab, multiple entry points |
 | Precise jump-back | Session-scoped queries + DSH's own scroll anchors (Plan C) and TurnNavigator rail — never writes synthetic scroll events; handles huge / still-loading sessions |
 | Find in conversation | `Ctrl/Cmd+F` capture-phase shortcut that never steals keystrokes from input fields; highlighted, step-wise navigation |
@@ -109,18 +111,23 @@ Then reload the bundle in DSH (or restart DSH) for it to take effect.
 
 1. **Bookmark**: hover an assistant message in a long conversation and click the
    bookmark action in its toolbar (or select text and use the selection menu),
-   then enter a note and save (≤ 8000 chars; max 500 per session).
+   then enter a note and save (≤ 8000 chars; max 500 per session). A captured
+   selection keeps its line breaks and indentation, up to 3000 characters.
 2. **Edit**: each card has a pencil button left of the delete button. `Enter`
    wraps, `Cmd/Ctrl+Enter` saves, `Escape` cancels. Only the note is editable —
    a text bookmark's quote stays the read-only anchor the jump uses.
-3. **Open the panel**: use the header utility button, the panel list in the
+3. **Read**: quotes and notes render with structure — code fences, ASCII
+   diagrams, lists, tables and inline markup. Code and diagrams scroll sideways
+   by default with a per-block wrap toggle; anything over 8 lines or 420
+   characters collapses behind a **Show more** control.
+4. **Open the panel**: use the header utility button, the panel list in the
    sidebar, or the `dsh-redmark` tab on the right side.
-4. **Jump back**: click any bookmark. The engine reuses DSH's navigation rail and
+5. **Jump back**: click any bookmark. The engine reuses DSH's navigation rail and
    scroll anchors, pages in older history when needed, and lands precisely on
    the target turn.
-5. **Find**: focus the transcript and press `Ctrl/Cmd+F` to open the find bar;
+6. **Find**: focus the transcript and press `Ctrl/Cmd+F` to open the find bar;
    matching turns are highlighted and navigable step by step.
-6. **Export / recover**: the authoritative copy lives in browser `localStorage`;
+7. **Export / recover**: the authoritative copy lives in browser `localStorage`;
    if the Host route is available it is also mirrored to
    `%USERPROFILE%\.dsh\dsh-redmark.json` (or `<DSH_HOME>`).
 

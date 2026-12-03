@@ -57,6 +57,12 @@ window.__ModuleLoader__.load({
        write, so a long note degrades to "this page run only" instead of
        vanishing. */
     const MAX_NOTE = 8000
+    /* A saved passage is the anchor `quoteRange` matches the transcript against,
+       so this cap is a storage guard, not a display limit. 3000 characters is
+       roughly a screen of prose or a medium code block; the previous 600 cut a
+       fenced block in half and left the closing ``` behind, which then rendered
+       as a stray line. Kept in step with `QUOTE` in index.js. */
+    const MAX_QUOTE = 3000
 
     /* ------------------------------------------------------------------ */
     /* locale                                                             */
@@ -120,6 +126,10 @@ window.__ModuleLoader__.load({
         'rightbar.guide': '当前会话中保存的段落、表格与注释',
         'sel.saved': '已收藏选中的文本',
         'row.open': '在会话中打开',
+        'fmt.expand': '展开',
+        'fmt.collapse': '收起',
+        'fmt.wrap': '切换为自动换行',
+        'fmt.scroll': '切换为横向滚动',
       },
       en: {
         'tab.bookmarks': 'Bookmarks',
@@ -177,6 +187,10 @@ window.__ModuleLoader__.load({
     'find.unloaded': 'No match in this view · scroll to load more history',
         'sel.saved': 'Saved the selected text',
         'row.open': 'Open in conversation',
+        'fmt.expand': 'Show more',
+        'fmt.collapse': 'Show less',
+        'fmt.wrap': 'Switch to wrapping',
+        'fmt.scroll': 'Switch to horizontal scroll',
       },
     }
 
@@ -288,7 +302,7 @@ window.__ModuleLoader__.load({
           /* Optional text-range anchor. A turn bookmark has none of these. */
           kind: raw.kind === 'text' ? 'text' : 'turn',
           nodeKey: typeof raw.nodeKey === 'string' ? raw.nodeKey : undefined,
-          quote: typeof raw.quote === 'string' ? raw.quote.slice(0, 600) : undefined,
+          quote: typeof raw.quote === 'string' ? raw.quote.slice(0, MAX_QUOTE) : undefined,
           start: Number.isSafeInteger(raw.start) ? raw.start : undefined,
           end: Number.isSafeInteger(raw.end) ? raw.end : undefined,
           prefix: typeof raw.prefix === 'string' ? raw.prefix.slice(0, 40) : undefined,
@@ -2061,7 +2075,8 @@ window.__ModuleLoader__.load({
       if (needle === '') return null
       let at = here.flat.indexOf(needle)
       if (at < 0) {
-        /* Saved quotes are truncated to 600 chars and may end mid-word. */
+        /* Saved quotes are capped at MAX_QUOTE and may end mid-word or
+           mid-block. */
         const short = needle.slice(0, Math.min(needle.length, 40))
         at = short === '' ? -1 : here.flat.indexOf(short)
         if (at < 0) {
@@ -2764,7 +2779,11 @@ window.__ModuleLoader__.load({
       if (!turnEl || !nodeEl || !sid) return null
       const turnNo = parseInt(turnEl.getAttribute('data-chat-turn'), 10)
       if (!Number.isSafeInteger(turnNo)) return null
-      const quote = String(range.toString() || '').replace(/\s+/g, ' ').trim()
+      /* Keep the shape of what was selected: a collapsed single line destroyed
+         every list, fenced block and diagram the reader had picked. Leading
+         indentation and line breaks survive; only trailing blanks, the shared
+         indent and runs of empty lines are normalised away. */
+      const quote = normalizeBlockText(String(range.toString() || ''))
       if (quote.length < 1) return null
       const offs = measureOffsets(nodeEl, range)
       const full = nodeEl.textContent || ''
@@ -2779,7 +2798,7 @@ window.__ModuleLoader__.load({
           nodeKey: nodeEl.getAttribute('data-chat-node-key'),
           start: offs.start,
           end: offs.end,
-          quote: quote.slice(0, 600),
+          quote: quote.slice(0, MAX_QUOTE),
           prefix: full.slice(Math.max(0, offs.start - 32), offs.start),
           suffix: full.slice(offs.end, offs.end + 32),
           note: '',
@@ -3651,10 +3670,17 @@ const ICON_PATHS = {
 
     /* True when the quoted text can be found in the mounted transcript even if
      * its exact node key is gone (a remounted row can be re-keyed). The quote is
-     * matched on its first line so a trailing truncation cannot break it. */
+     * matched on one line -- its first substantial one -- so neither a trailing
+     * truncation nor a leading ``` fence can break the search. */
     function locateQuoteByText(bm, sessionId) {
       if (!bm || bm.kind !== 'text' || typeof bm.quote !== 'string') return null
-      const needle = bm.quote.trim().split('\n')[0].trim().slice(0, 60)
+      let needle = ''
+      for (const line of bm.quote.trim().split('\n')) {
+        const probe = line.trim()
+        if (probe === '' || FENCE_CLOSE.test(line) || FENCE_OPEN.test(line)) continue
+        needle = probe.slice(0, 60)
+        break
+      }
       if (needle === '') return null
       const step = nodeStepOf(bm && bm.nodeKey)
       try {
@@ -3834,6 +3860,393 @@ const ICON_PATHS = {
       }, BOOKMARK_EMOJI)
     }
 
+    /* ------------------------------------------------------------------ */
+    /* formatted text: a small, zero-dependency Markdown-ish renderer      */
+    /* ------------------------------------------------------------------ */
+
+    /* A saved note and a picked passage are rendered as light Markdown. Every
+     * node is built with `createElement`; no string is ever handed to an HTML
+     * parser, so transcript text that happens to contain markup stays text.
+     *
+     * Each parser is a single pass: the block splitter walks the lines once, and
+     * the inline splitter walks each run once, advancing past whatever it
+     * consumed. None of the patterns nests a quantifier inside another that can
+     * match the same characters, and the caller caps the input (MAX_QUOTE for a
+     * passage, MAX_NOTE for a note), so a hostile paste cannot pin the thread. */
+
+    const BOX_DRAW = /[\u2500-\u257f]/
+    const DIAGRAM_HINT = /[\u2500-\u257f\u2190-\u21ff]|^\s*\+[-=+]{2,}|--+>|<--+--|==+>/
+    const FENCE_OPEN = /^ {0,3}```[ \t]*([A-Za-z0-9_+#.-]{0,24})[ \t]*$/
+    const FENCE_CLOSE = /^ {0,3}```[ \t]*$/
+    const HEADING = /^ {0,3}(#{1,6})[ \t]+(\S.*)$/
+    const RULE = /^ {0,3}([-*_])[ \t]*(?:\1[ \t]*){2,}$/
+    const QUOTE_LINE = /^ {0,3}>[ \t]?(.*)$/
+    const BULLET = /^([ \t]*)[-*+][ \t]+(\S.*)$/
+    const ORDERED = /^([ \t]*)(\d{1,9})[.)][ \t]+(\S.*)$/
+    const TABLE_RULE = /^[ \t]*\|?[ \t]*:?-{2,}:?[ \t]*(?:\|[ \t]*:?-{2,}:?[ \t]*)+\|?[ \t]*$/
+    const SAFE_HREF = /^https?:\/\//i
+    const BARE_URL = /https?:\/\/[^\s<>()"'`]+/y
+
+    const FOLD_LINES = 8
+    const FOLD_CHARS = 420
+
+    /* Normalise a saved block of text without flattening it: line breaks and
+     * indentation carry the shape of a list, a code block or a diagram, and the
+     * old `\s+ -> ' '` collapse destroyed all three.
+     *
+     * Whitespace-only differences are still safe for the anchor path: `quoteRange`
+     * compares `flattenWithMap(...)` output on both sides, so a quote stored with
+     * real newlines resolves against the same transcript text it always did. */
+    function normalizeBlockText(input) {
+      if (typeof input !== 'string' || input === '') return ''
+      const lines = input.replace(/\r\n?/g, '\n').split('\n')
+      for (let n = 0; n < lines.length; n += 1) lines[n] = lines[n].replace(/[ \t]+$/, '')
+      let start = 0
+      let end = lines.length
+      while (start < end && lines[start] === '') start += 1
+      while (end > start && lines[end - 1] === '') end -= 1
+      const body = lines.slice(start, end)
+      /* Strip the indentation every non-blank line shares (a selection made
+       * inside a nested list starts one level deep). Blank lines do not count,
+       * or a single empty line would zero the common prefix. */
+      let indent = -1
+      for (const line of body) {
+        if (line === '') continue
+        let lead = 0
+        while (lead < line.length && (line[lead] === ' ' || line[lead] === '\t')) lead += 1
+        if (indent < 0 || lead < indent) indent = lead
+        if (indent === 0) break
+      }
+      if (indent > 0) {
+        for (let n = 0; n < body.length; n += 1) body[n] = body[n].slice(indent)
+      }
+      /* More than two blank lines in a row carries no meaning and eats the
+       * height budget of a side panel. */
+      const out = []
+      let blanks = 0
+      for (const line of body) {
+        if (line === '') {
+          blanks += 1
+          if (blanks > 2) continue
+        } else {
+          blanks = 0
+        }
+        out.push(line)
+      }
+      return out.join('\n')
+    }
+
+    function lineCount(text) {
+      let n = 1
+      for (let i = 0; i < text.length; i += 1) if (text[i] === '\n') n += 1
+      return n
+    }
+
+    function startsBlock(line) {
+      return FENCE_OPEN.test(line) || HEADING.test(line) || RULE.test(line)
+        || QUOTE_LINE.test(line) || BULLET.test(line) || ORDERED.test(line)
+    }
+
+    function splitTableRow(line) {
+      let s = line.trim()
+      if (s[0] === '|') s = s.slice(1)
+      if (s[s.length - 1] === '|') s = s.slice(0, -1)
+      return s.split('|').map((cell) => cell.trim())
+    }
+
+    /* A diagram is a run of lines held together by box-drawing characters, an
+     * arrow, or an ASCII frame. Plain prose never scores. */
+    function looksLikeDiagram(lines) {
+      if (lines.length < 2) return false
+      let hits = 0
+      for (const line of lines) if (DIAGRAM_HINT.test(line)) hits += 1
+      return hits >= 2 && hits * 2 >= lines.length
+    }
+
+    function parseBlocks(text) {
+      const lines = text.split('\n')
+      const blocks = []
+      let i = 0
+      while (i < lines.length) {
+        const line = lines[i]
+        if (line === '') { i += 1; continue }
+
+        const fence = FENCE_OPEN.exec(line)
+        if (fence) {
+          const code = []
+          let j = i + 1
+          while (j < lines.length && !FENCE_CLOSE.test(lines[j])) { code.push(lines[j]); j += 1 }
+          blocks.push({ kind: 'code', lang: fence[1], text: code.join('\n') })
+          i = j < lines.length ? j + 1 : j
+          continue
+        }
+
+        const heading = HEADING.exec(line)
+        if (heading) {
+          blocks.push({ kind: 'heading', level: heading[1].length, text: heading[2] })
+          i += 1
+          continue
+        }
+
+        if (RULE.test(line)) { blocks.push({ kind: 'rule' }); i += 1; continue }
+
+        if (QUOTE_LINE.test(line)) {
+          const quoted = []
+          while (i < lines.length) {
+            const q = QUOTE_LINE.exec(lines[i])
+            if (!q) break
+            quoted.push(q[1])
+            i += 1
+          }
+          blocks.push({ kind: 'quote', text: quoted.join('\n') })
+          continue
+        }
+
+        const bullet = BULLET.exec(line)
+        const ordered = bullet ? null : ORDERED.exec(line)
+        if (bullet || ordered) {
+          const items = []
+          let orderedFirst = ordered ? ordered[2] : ''
+          while (i < lines.length) {
+            const b = BULLET.exec(lines[i])
+            const o = b ? null : ORDERED.exec(lines[i])
+            if (!b && !o) break
+            items.push(b ? b[2] : o[3])
+            i += 1
+          }
+          blocks.push({ kind: 'list', ordered: !!ordered, start: orderedFirst, items })
+          continue
+        }
+
+        if (line.indexOf('|') >= 0 && i + 1 < lines.length && TABLE_RULE.test(lines[i + 1])) {
+          const head = splitTableRow(line)
+          i += 2
+          const rows = []
+          while (i < lines.length && lines[i] !== '' && lines[i].indexOf('|') >= 0) {
+            rows.push(splitTableRow(lines[i]))
+            i += 1
+          }
+          blocks.push({ kind: 'table', head, rows })
+          continue
+        }
+
+        /* A run of ordinary-looking lines: a diagram if the box drawing says so,
+         * a paragraph otherwise. */
+        const run = []
+        while (i < lines.length && lines[i] !== '' && !(run.length > 0 && startsBlock(lines[i]))) {
+          run.push(lines[i])
+          i += 1
+        }
+        if (!run.length) { i += 1; continue }
+        if (looksLikeDiagram(run)) blocks.push({ kind: 'diagram', text: run.join('\n') })
+        else blocks.push({ kind: 'para', text: run.join('\n') })
+      }
+      return blocks
+    }
+
+    function safeHref(url) {
+      if (typeof url !== 'string') return null
+      const trimmed = url.trim()
+      if (!SAFE_HREF.test(trimmed)) return null
+      return trimmed
+    }
+
+    /* Card click targets use this so a link or a scrollbar never counts as
+     * "open the bookmark". */
+    function stopMouse(e) {
+      if (e && typeof e.stopPropagation === 'function') e.stopPropagation()
+    }
+
+    /* Dragging across a card's text leaves a selection behind when the mouse is
+     * released, and the browser still reports that release as a click on the
+     * card. Opening the bookmark then throws away the selection the reader was
+     * making, so a non-empty selection inside the card suppresses the jump. */
+    function hasLiveSelection(node) {
+      let sel = null
+      try { sel = window.getSelection() } catch { return false }
+      if (!sel || sel.isCollapsed || !sel.rangeCount) return false
+      let text = ''
+      try { text = String(sel.toString() || '') } catch { return false }
+      if (text.trim() === '') return false
+      if (!node || typeof node.contains !== 'function') return true
+      try {
+        return node.contains(sel.getRangeAt(0).commonAncestorContainer)
+      } catch {
+        return false
+      }
+    }
+
+    function linkNode(href, label, key) {
+      return h('a', {
+        key,
+        className: 'dsh-bm-link',
+        href,
+        target: '_blank',
+        rel: 'noreferrer noopener',
+        onMouseDown: stopMouse,
+        onClick: stopMouse,
+      }, label)
+    }
+
+    function inlineNodes(text, prefix, depth) {
+      const out = []
+      let buffer = ''
+      let i = 0
+      const flush = () => { if (buffer !== '') { out.push(buffer); buffer = '' } }
+      const push = (node) => { flush(); out.push(node) }
+
+      while (i < text.length) {
+        const ch = text[i]
+
+        if (ch === '`') {
+          const close = text.indexOf('`', i + 1)
+          if (close > i + 1 && close - i <= 400) {
+            push(h('code', { key: prefix + 'i' + out.length, className: 'dsh-bm-icode' }, text.slice(i + 1, close)))
+            i = close + 1
+            continue
+          }
+        }
+
+        if (ch === '*' && text[i + 1] === '*') {
+          const close = text.indexOf('**', i + 2)
+          if (close > i + 2) {
+            const inner = text.slice(i + 2, close)
+            const key = prefix + 's' + out.length
+            push(h('strong', { key }, depth < 3 ? inlineNodes(inner, key + '_', depth + 1) : inner))
+            i = close + 2
+            continue
+          }
+        }
+
+        if (ch === '*' && text[i + 1] !== '*' && text[i - 1] !== '*') {
+          const close = text.indexOf('*', i + 1)
+          if (close > i + 1 && close - i <= 240 && text[close + 1] !== '*') {
+            const inner = text.slice(i + 1, close)
+            const key = prefix + 'e' + out.length
+            push(h('em', { key }, depth < 3 ? inlineNodes(inner, key + '_', depth + 1) : inner))
+            i = close + 1
+            continue
+          }
+        }
+
+        if (ch === '[') {
+          const closeBracket = text.indexOf(']', i + 1)
+          if (closeBracket > i + 1 && closeBracket - i <= 240 && text[closeBracket + 1] === '(') {
+            const closeParen = text.indexOf(')', closeBracket + 2)
+            if (closeParen > closeBracket + 2) {
+              const href = safeHref(text.slice(closeBracket + 2, closeParen))
+              if (href !== null) {
+                push(linkNode(href, text.slice(i + 1, closeBracket), prefix + 'a' + out.length))
+                i = closeParen + 1
+                continue
+              }
+            }
+          }
+        }
+
+        if (ch === 'h' && (text.startsWith('http://', i) || text.startsWith('https://', i))) {
+          BARE_URL.lastIndex = i
+          const hit = BARE_URL.exec(text)
+          if (hit && hit[0]) {
+            push(linkNode(hit[0], hit[0], prefix + 'u' + out.length))
+            i += hit[0].length
+            continue
+          }
+        }
+
+        buffer += ch
+        i += 1
+      }
+
+      flush()
+      return out
+    }
+
+    function renderInline(text, prefix) {
+      if (text === '') return null
+      return inlineNodes(text, prefix, 0)
+    }
+
+    /* A code or diagram block scrolls sideways by default: re-wrapping a
+     * diagram at panel width shreds it into meaningless fragments. The toggle
+     * lets the reader trade that for wrapping on demand. */
+    function PreBlock(props) {
+      const [wrap, setWrap] = useState(false)
+      const isDiagram = props.variant === 'diagram'
+      return h('div', { className: 'dsh-bm-prebox', 'data-bm-noclick': '1' },
+        h('button', {
+          type: 'button',
+          className: 'dsh-bm-prebtn',
+          title: wrap ? tt('fmt.scroll') : tt('fmt.wrap'),
+          'aria-label': wrap ? tt('fmt.scroll') : tt('fmt.wrap'),
+          onMouseDown: stopMouse,
+          onClick: (e) => { e.preventDefault(); e.stopPropagation(); setWrap(!wrap) },
+        }, wrap ? '\u21c4' : '\u21b5'),
+        h('pre', {
+          className: 'dsh-bm-pre' + (isDiagram ? ' dsh-bm-diagram' : '') + (wrap ? ' is-wrap' : ''),
+        }, h('code', null, props.text)),
+      )
+    }
+
+    function renderBlock(block, key) {
+      if (block.kind === 'code') return h(PreBlock, { key, text: block.text, variant: 'code' })
+      if (block.kind === 'diagram') return h(PreBlock, { key, text: block.text, variant: 'diagram' })
+      if (block.kind === 'rule') return h('hr', { key, className: 'dsh-bm-fmt-rule' })
+      if (block.kind === 'heading') {
+        const level = block.level
+        return h('div', { key, className: 'dsh-bm-fmt-h dsh-bm-fmt-h' + level }, renderInline(block.text, key))
+      }
+      if (block.kind === 'quote') {
+        return h('blockquote', { key, className: 'dsh-bm-fmt-quote' },
+          String(block.text).split('\n').map((line, n) => h('p', { key: n }, renderInline(line, key + 'q' + n))))
+      }
+      if (block.kind === 'list') {
+        return h(block.ordered ? 'ol' : 'ul', {
+          key,
+          className: 'dsh-bm-fmt-list',
+          start: block.ordered ? Number(block.start) || 1 : undefined,
+        }, block.items.map((item, n) => h('li', { key: n }, renderInline(item, key + 'l' + n))))
+      }
+      if (block.kind === 'table') {
+        return h('div', { key, className: 'dsh-bm-fmt-table', 'data-bm-noclick': '1' },
+          h('table', null,
+            h('thead', null, h('tr', null,
+              block.head.map((cell, n) => h('th', { key: n }, renderInline(cell, key + 'h' + n))))),
+            h('tbody', null,
+              block.rows.map((row, r) => h('tr', { key: r },
+                row.map((cell, n) => h('td', { key: n }, renderInline(cell, key + 'r' + r + 'c' + n))))))))
+      }
+      return h('p', { key, className: 'dsh-bm-fmt-p' }, renderInline(block.text, key))
+    }
+
+    function FormattedText(props) {
+      const source = props.text
+      const text = useMemo(() => normalizeBlockText(source), [source])
+      const blocks = useMemo(() => (text === '' ? [] : parseBlocks(text)), [text])
+      const [open, setOpen] = useState(false)
+
+      if (text === '') return null
+
+      const body = h('div', { className: 'dsh-bm-fmt dsh-bm-fmt-' + (props.variant || 'note') },
+        blocks.map((block, n) => renderBlock(block, 'f' + n)))
+
+      /* Long passages are folded by default: a card that fills the panel hides
+       * every bookmark under it. The toggle is marked `data-bm-noclick` so it
+       * never counts as "open the bookmark". */
+      if (props.foldable === false) return body
+      if (lineCount(text) <= FOLD_LINES && text.length <= FOLD_CHARS) return body
+
+      return h('div', { className: 'dsh-bm-fold' + (open ? ' is-open' : '') },
+        h('div', { className: 'dsh-bm-fold-clip' }, body),
+        h('button', {
+          type: 'button',
+          className: 'dsh-bm-more',
+          'data-bm-noclick': '1',
+          onMouseDown: stopMouse,
+          onClick: (e) => { e.preventDefault(); e.stopPropagation(); setOpen(!open) },
+        }, open ? tt('fmt.collapse') : tt('fmt.expand')))
+    }
+
     /* One bookmark card. It is also its own inline editor: a note belongs to the
        row it describes, and a dialog would hide the passage the note is about.
        Editing only ever touches `note`. For a text bookmark `quote` / `nodeKey` /
@@ -3897,9 +4310,12 @@ const ICON_PATHS = {
             ),
             /* The quoted passage stays visible while the note is edited: it is
                the context the note is written against, and dropping it made the
-               editor look like it belonged to a different row. */
+               editor look like it belonged to a different row. Rendered through
+               the same formatter as the card so a code block reads the same in
+               both places, but never folded here -- it is the thing being
+               annotated. */
             bm.kind === 'text' && bm.quote
-              ? h('div', { className: 'dsh-bm-quote is-static' }, bm.quote)
+              ? h(FormattedText, { text: bm.quote, variant: 'quote', foldable: false })
               : null,
             h('textarea', {
               className: 'dsh-bm-input dsh-bm-note-input dsh-bm-edit-input',
@@ -3949,12 +4365,33 @@ const ICON_PATHS = {
         )
       }
 
+      /* The card body was a <button>, which cannot legally hold links or the
+       * fold/code toggles (nested interactive content), and any drag over its
+       * text ended as a click that jumped the reader away. It is now a focusable
+       * div with the button role: Enter and Space still open it, a non-empty
+       * text selection inside it does not. */
+      /* Scoped to this card on purpose: a selection elsewhere in the transcript
+       * must not block a bookmark click, and a selection inside the card must
+       * not trigger one — the reader is copying text, not navigating. */
+      const openRow = (e) => {
+        const row = e && e.currentTarget && e.currentTarget.nodeType === 1 ? e.currentTarget : null
+        if (hasLiveSelection(row)) return
+        if (e && e.target && e.target.closest && e.target.closest('[data-bm-noclick]')) return
+        onOpen(bm)
+      }
+
       return h('li', { className: 'dsh-bm-item' },
-        h('button', {
-          type: 'button',
+        h('div', {
           className: 'dsh-bm-line',
+          role: 'button',
+          tabIndex: 0,
           title: tt('row.open'),
-          onClick: () => onOpen(bm),
+          onClick: openRow,
+          onKeyDown: (e) => {
+            if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return
+            e.preventDefault()
+            openRow(e)
+          },
         },
           h('div', { className: 'dsh-bm-meta' },
             h('span', { className: 'dsh-bm-turn' }, label),
@@ -3964,11 +4401,11 @@ const ICON_PATHS = {
             h('span', { className: 'dsh-bm-time' }, fmtTime(bm.createdAt)),
           ),
           bm.kind === 'text' && bm.quote
-            ? h('div', { className: 'dsh-bm-quote' }, bm.quote)
+            ? h(FormattedText, { text: bm.quote, variant: 'quote', foldable: true })
             : h('span', { className: 'dsh-bm-note' + (bm.note ? '' : ' is-empty') },
-                bm.note || tt('view.noNote')),
+                bm.note ? h(FormattedText, { text: bm.note, variant: 'note', foldable: false }) : tt('view.noNote')),
           bm.kind === 'text' && bm.quote && bm.note
-            ? h('span', { className: 'dsh-bm-note' }, bm.note)
+            ? h('span', { className: 'dsh-bm-note' }, h(FormattedText, { text: bm.note, variant: 'note', foldable: false }))
             : null,
         ),
         h('div', { className: 'dsh-bm-actions' },
@@ -4272,8 +4709,53 @@ body[data-ds-dark-theme]{
 .dsh-bm-turn{font-size:11px;font-weight:600;line-height:16px;padding:1px 7px;border-radius:999px;color:var(--bm-accent);background:var(--bm-chip-bg,rgba(74,125,255,.12));border:1px solid var(--bm-hairline-soft,rgba(127,127,127,.18));white-space:nowrap;flex:0 0 auto}
 .dsh-bm-time{font-size:11px;color:var(--dsw-alias-label-tertiary,#86868b);font-variant-numeric:tabular-nums;white-space:nowrap;flex:0 0 auto}
 .dsh-bm-note{display:block;font-size:12.5px;line-height:1.55;color:var(--dsw-alias-label-primary,inherit);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
-.dsh-bm-quote{font-size:12.5px;line-height:1.55;color:var(--dsw-alias-label-primary,inherit);padding-left:8px;border-left:2px solid rgba(255,204,0,.7);word-break:break-word;white-space:pre-wrap;max-height:132px;overflow-y:auto;cursor:pointer}
 .dsh-bm-note.is-empty{color:var(--dsw-alias-label-secondary,#888);font-style:italic;opacity:.8}
+
+/* ---------- formatted passage / note ---------- */
+/* A quote used to be one flat column of text with its own 132px scroller, which
+   stacked a second scroll region inside the panel. It now renders as blocks
+   inside the card, and anything tall folds behind one toggle instead. */
+.dsh-bm-fmt{display:flex;flex-direction:column;gap:6px;min-width:0}
+.dsh-bm-fmt-quote{font-size:12.5px;line-height:1.55;color:var(--dsw-alias-label-primary,inherit);padding-left:8px;border-left:2px solid rgba(255,204,0,.7);display:flex;flex-direction:column;gap:4px}
+.dsh-bm-fmt-note{font-size:12.5px;line-height:1.55;color:var(--dsw-alias-label-primary,inherit)}
+.dsh-bm-fmt-p{margin:0;white-space:pre-wrap;overflow-wrap:break-word;word-break:normal}
+.dsh-bm-fmt-h{font-weight:600;line-height:1.4;color:var(--dsw-alias-label-primary,inherit)}
+.dsh-bm-fmt-h1{font-size:14px}
+.dsh-bm-fmt-h2{font-size:13.5px}
+.dsh-bm-fmt-h3{font-size:13px}
+.dsh-bm-fmt-h4,.dsh-bm-fmt-h5,.dsh-bm-fmt-h6{font-size:12.5px}
+.dsh-bm-fmt-list{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:3px}
+.dsh-bm-fmt-list li{padding-left:2px;white-space:pre-wrap;overflow-wrap:break-word;word-break:normal}
+.dsh-bm-fmt-quote > p{margin:0}
+.dsh-bm-fmt-rule{border:0;border-top:1px solid var(--bm-hairline,rgba(127,127,127,.34));margin:2px 0}
+.dsh-bm-fmt-table{overflow-x:auto;max-width:100%}
+.dsh-bm-fmt-table table{border-collapse:collapse;font-size:12px;line-height:1.5}
+.dsh-bm-fmt-table th,.dsh-bm-fmt-table td{border:1px solid var(--bm-hairline,rgba(127,127,127,.34));padding:3px 7px;text-align:left;white-space:nowrap}
+.dsh-bm-fmt-table th{font-weight:600;background:var(--bm-surface-sunken,rgba(127,127,127,.10))}
+
+.dsh-bm-link{color:var(--bm-accent);text-decoration:none;border-bottom:1px solid transparent;overflow-wrap:anywhere}
+.dsh-bm-link:hover{border-bottom-color:currentColor}
+.dsh-bm-icode{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;font-size:11.5px;padding:0 3px;border-radius:4px;background:var(--bm-surface-sunken,rgba(127,127,127,.16))}
+
+/* Code and diagrams scroll sideways rather than re-wrap: a diagram folded to
+   panel width stops being a diagram. The toggle swaps in wrapping on demand. */
+.dsh-bm-prebox{position:relative;min-width:0}
+.dsh-bm-pre{margin:0;padding:6px 8px;border-radius:var(--dsw-radius-sm,8px);border:1px solid var(--bm-hairline,rgba(127,127,127,.28));background:var(--bm-surface-sunken,rgba(127,127,127,.10));font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;font-size:11.5px;line-height:1.45;white-space:pre;overflow-x:auto;overflow-y:hidden;tab-size:2}
+.dsh-bm-pre.is-wrap{white-space:pre-wrap;overflow-wrap:anywhere;overflow-x:hidden}
+.dsh-bm-pre code{font:inherit;color:inherit;white-space:inherit}
+.dsh-bm-diagram{font-size:11.5px;line-height:1.45}
+.dsh-bm-prebtn{position:absolute;top:4px;right:4px;width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;padding:0;border:1px solid var(--bm-hairline,rgba(127,127,127,.34));border-radius:5px;background:var(--bm-surface-card,rgba(20,20,22,.72));color:var(--dsw-alias-label-secondary,#888);font-size:11px;line-height:1;cursor:pointer;opacity:.55;transition:opacity .12s ease,color .12s ease}
+.dsh-bm-prebox:hover .dsh-bm-prebtn,.dsh-bm-prebtn:focus-visible{opacity:1;color:var(--dsw-alias-label-primary,inherit)}
+.dsh-bm-prebtn:focus-visible{outline:none;box-shadow:0 0 0 2px var(--bm-accent)}
+
+/* Folding: the clip keeps a fixed height so the panel does not jump when a
+   passage is expanded. */
+.dsh-bm-fold{position:relative;min-width:0}
+.dsh-bm-fold .dsh-bm-fold-clip{max-height:168px;overflow:hidden;mask-image:linear-gradient(to bottom,#000 calc(100% - 28px),transparent)}
+.dsh-bm-fold.is-open .dsh-bm-fold-clip{max-height:none;mask-image:none}
+.dsh-bm-more{align-self:flex-start;margin-top:2px;padding:1px 6px;border:0;border-radius:5px;background:transparent;color:var(--bm-accent);font:inherit;font-size:11.5px;line-height:18px;cursor:pointer}
+.dsh-bm-more:hover{background:var(--bm-hover-bg,rgba(127,127,127,.16))}
+.dsh-bm-more:focus-visible{outline:none;box-shadow:0 0 0 2px var(--bm-accent)}
 
 .dsh-bm-actions{display:flex;align-items:center;gap:2px;padding:0 8px 0 0;flex:0 0 auto}
 /* A note may wrap over several lines: keep the row controls at the top-right
@@ -4312,8 +4794,6 @@ body[data-ds-dark-theme]{
 
 .dsh-bm-edit-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;padding:0}
 .dsh-bm-edit-body .dsh-bm-actions{padding:0;justify-content:flex-end}
-/* The quoted passage is context while editing, not a jump target. */
-.dsh-bm-quote.is-static{cursor:default}
 
 
 

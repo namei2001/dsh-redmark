@@ -30,7 +30,8 @@ from `localStorage` when it is absent (apply() logs
   rather than silently reset.
 - `persist()` writes atomically via a temp file plus `rename`, serialized
   through a write chain.
-- Records are sanitized server-side; `MAX_LIST = 500`, `MAX_NOTE = 8000`.
+- Records are sanitized server-side; `MAX_LIST = 500`, `MAX_NOTE = 8000`,
+  `QUOTE = 3000`.
 - Erasing all bookmarks keeps a `.erased-<timestamp>` backup.
 - A failed write returns `507`, which the Web half treats as "not durable" and
   keeps the in-memory/localStorage copy authoritative.
@@ -61,7 +62,7 @@ inject = ['slots','locale','layout','uiWorkspace','sidebarRightTabs','sidebarRig
   list is only mirrored when `explicit === true`. Failed mirrors are retried by
   `flushMirror` on a 15 s interval.
 - Bookmark kinds: `text` and `turn`. A record carries `{id, turn, seq, note,
-  createdAt, kind, nodeKey, quote(≤600), start, end, prefix(≤40), suffix(≤40),
+  createdAt, kind, nodeKey, quote(≤MAX_QUOTE), start, end, prefix(≤40), suffix(≤40),
   sessionTitle(≤120)}`.
 
 ### Slots
@@ -81,6 +82,40 @@ never disables the rest:
 
 The find bar intercepts `Ctrl/Cmd+F` in the capture phase but never steals keys
 from editable fields.
+
+### Rendering a passage (`FormattedText`)
+
+A bookmark renders in two places — a card in the right pane / all-bookmarks
+page, and read-only beside the note editor. Both go through `FormattedText`,
+which is dependency-free: `parseBlocks` splits text into block records and
+`renderBlock` turns each record into React elements.
+
+- **Block pass** (`parseBlocks`, single linear scan): fenced code, headings,
+  rules, block quotes, bullet/ordered lists, pipe tables, ASCII diagrams, and
+  paragraphs. Fences are tracked with a boolean, so an unterminated fence
+  consumes the rest of the passage rather than re-scanning.
+- **Diagram detection** (`looksLikeDiagram`): a run of lines counts as a diagram
+  when at least two of them carry box-drawing characters or ASCII frame glyphs
+  and the hits are at least half the run. A prose sentence quoting one `—` stays
+  a paragraph.
+- **Inline pass** (`inlineNodes`, depth-limited to 3): inline code, bold,
+  italics, `[label](url)` and bare URLs. Bare URLs use a sticky regex pinned
+  with `lastIndex`, so linkification stays O(n) on a hostile input.
+- **Link safety**: `safeHref` accepts only `http:`/`https:`; anything else
+  degrades to plain text. Links are anchors with `rel="noreferrer noopener"` and
+  an `onClick`/`onMouseDown` pair that stops the event, so a link inside a card
+  never triggers the card's jump.
+- **Overflow**: code and diagrams default to `white-space: pre` with
+  `overflow-x: auto`, each with its own wrap/scroll toggle. A note stays
+  `pre-wrap` so Chinese prose wraps naturally.
+- **Folding**: over 8 lines or 420 characters, the body collapses behind a fade
+  with an expand control (`FOLD_LINES` / `FOLD_CHARS`).
+
+The card body is a `div` with `role="button"` and `tabIndex=0` rather than a
+`button`, because a `button` may not contain the links, tables and toggles the
+formatter produces. Jumps are suppressed while a text selection is live
+(`hasLiveSelection`), and every interactive child carries
+`data-bm-noclick="1"` so a click on it never reaches the card.
 
 ### Jump-back engine (the heavily optimized part)
 

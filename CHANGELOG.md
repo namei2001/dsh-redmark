@@ -5,6 +5,40 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.2.0] - 2026-12-03
+
+### Added
+- Quoted passages and notes are rendered with structure instead of as one flat
+  run of text. A dependency-free formatter splits a passage into fenced code,
+  ASCII diagrams, headings, lists, block quotes, pipe tables and rules, and
+  resolves inline code, bold, italics, `[label](https://…)` links and bare
+  `http(s)://` URLs.
+- Fenced code and diagram blocks render in a `pre` that scrolls horizontally by
+  default, so a narrow side pane cannot shred an aligned diagram into pieces.
+  Each block carries its own wrap/scroll toggle in its top-right corner.
+- A passage or note longer than 8 lines or 420 characters collapses behind an
+  expand control with a fade at the clip edge.
+- A saved selection keeps its shape: newlines, indentation and paragraph breaks
+  survive into the bookmark. The old capture flattened every run of whitespace
+  into a single space, which made a captured code block unreadable.
+
+### Changed
+- The quoted-passage cap is `3000` characters (was `600`) in both halves. The
+  old cap cut fenced blocks in half and left an orphan ``` that rendered as a
+  stray line.
+- The card body is a focusable `div` with `role="button"` and `tabIndex=0`
+  instead of a `button`. A button cannot contain the links, tables and toggles
+  the formatter now produces, and nesting interactive content inside a button
+  is invalid. `Enter` and `Space` still open the bookmark.
+- Clicking inside the card no longer jumps when the user has a live text
+  selection, or when the click lands on a link, a code scroller or a toggle.
+  Those elements stop the event instead of relying on the card to guess.
+
+### Fixed
+- `locateQuoteByText` picked its needle from the first line of the quote. With
+  formatting preserved that line could be a fence marker or blank, so it now
+  takes the first line carrying actual text and skips fence lines.
+
 ## [4.1.0] - 2026-12-03
 
 ### Added

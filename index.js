@@ -37,6 +37,11 @@ const MAX_LIST = 500
  * the two, or a note the editor accepted would come back truncated after a
  * mirror round-trip. */
 const MAX_NOTE = 8000
+/* Mirrors `MAX_QUOTE` in client.js. A saved passage is the anchor the client
+ * matches the transcript against, so the two caps must agree: a host that clips
+ * tighter than the picker would store a passage the client never recorded, and
+ * the bookmark would then fail to resolve. */
+const QUOTE = 3000
 /* Refuse to let a forged session id grow the file without bound. */
 const MAX_DB_BYTES = 16 * 1024 * 1024
 const SESSION_ID = /^[A-Za-z0-9_.:@-]{1,160}$/
@@ -185,7 +190,7 @@ function sanitize(list) {
       createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : new Date().toISOString(),
       kind,
       nodeKey: kind === 'text' ? clipText(raw.nodeKey, 200) : undefined,
-      quote: clipText(raw.quote, 600),
+      quote: clipText(raw.quote, QUOTE),
       start: Number.isSafeInteger(raw.start) ? raw.start : undefined,
       end: Number.isSafeInteger(raw.end) ? raw.end : undefined,
       prefix: clipText(raw.prefix, 40),

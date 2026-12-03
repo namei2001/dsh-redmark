@@ -104,8 +104,70 @@ test('the row editor saves on the chord, wraps on Enter, and never rewrites anch
   assert.match(src, /updateBookmark\(bm\.sessionId, bm\.id, \{ note \}\)/)
   assert.match(src, /updateBookmark\(sessionId, bm\.id, \{ note \}\)/)
   assert.doesNotMatch(src, /updateBookmark\([^)]*nodeKey/)
-  // The quoted passage stays readable but is not a jump target while editing.
-  assert.match(src, /dsh-bm-quote is-static/)
+  // The quoted passage stays readable while editing, rendered by the same
+  // formatter as the card, and is never folded there.
+  assert.match(src, /h\(FormattedText, \{ text: bm\.quote, variant: 'quote', foldable: false \}\)/)
+})
+
+test('both halves agree on the quote cap', () => {
+  const host = /const QUOTE = (\d+)/.exec(read('index.js'))
+  const client = /const MAX_QUOTE = (\d+)/.exec(read('client.js'))
+  assert.ok(host, 'index.js declares QUOTE')
+  assert.ok(client, 'client.js declares MAX_QUOTE')
+  assert.equal(client[1], host[1])
+  // 600 cut a fenced block in half and left a stray ``` behind.
+  assert.ok(Number(client[1]) >= 2000, 'quote cap must allow a real passage')
+})
+
+test('the formatter is dependency-free, link-safe and single-pass', () => {
+  const src = read('client.js')
+  // Nothing may reach an HTML parser: transcript text is untrusted.
+  assert.doesNotMatch(src, /innerHTML|dangerouslySetInnerHTML|insertAdjacentHTML/)
+  // Links are restricted to http(s) and never bubble a click into the card.
+  assert.ok(src.includes('const SAFE_HREF = /^https?:\\/\\//i'), 'SAFE_HREF must whitelist http(s)')
+  assert.match(src, /function safeHref\(url\)/)
+  assert.match(src, /rel: 'noreferrer noopener'/)
+  assert.match(src, /function stopMouse\(e\)/)
+  // Block + inline parsers exist and are used by the card.
+  for (const fn of ['parseBlocks', 'inlineNodes', 'renderBlock', 'FormattedText', 'normalizeBlockText', 'looksLikeDiagram']) {
+    assert.match(src, new RegExp('function ' + fn + '\\('), `missing ${fn}`)
+  }
+  // Code and diagram blocks scroll sideways and can be switched to wrapping.
+  assert.match(src, /className: 'dsh-bm-pre' \+/)
+  assert.match(src, /is-wrap/)
+  // Folding is opt-in per card and its toggle is excluded from the click target.
+  assert.match(src, /data-bm-noclick/)
+  assert.match(src, /dsh-bm-fold/)
+})
+
+test('a selection keeps its shape and still resolves against the transcript', () => {
+  const src = read('client.js')
+  // The old capture collapsed every run of whitespace into one space.
+  assert.doesNotMatch(src, /String\(range\.toString\(\) \|\| ''\)\.replace\(\/\\s\+\/g, ' '\)/)
+  assert.match(src, /const quote = normalizeBlockText\(String\(range\.toString\(\) \|\| ''\)\)/)
+  // The anchor contract is unchanged: offsets + prefix/suffix + node key.
+  assert.match(src, /const offs = measureOffsets\(nodeEl, range\)/)
+  assert.match(src, /prefix: full\.slice\(Math\.max\(0, offs\.start - 32\), offs\.start\)/)
+  assert.match(src, /suffix: full\.slice\(offs\.end, offs\.end \+ 32\)/)
+  // quoteRange compares flattened text on both sides, so line breaks cannot
+  // break an existing anchor.
+  assert.match(src, /flattenWithMap\(atOffsets\)\.flat === flattenWithMap\(quote\)\.flat/)
+  // The text fallback skips a fence line instead of matching on it.
+  assert.match(src, /FENCE_CLOSE\.test\(line\) \|\| FENCE_OPEN\.test\(line\)/)
+})
+
+test('the card body is a focusable div, not a button wrapping links', () => {
+  const src = read('client.js')
+  assert.match(src, /role: 'button'/)
+  assert.match(src, /tabIndex: 0/)
+  assert.doesNotMatch(src, /h\('button', \{\s*type: 'button',\s*className: 'dsh-bm-line'/)
+  // A drag that left a selection behind must not open the bookmark.
+  assert.match(src, /function hasLiveSelection\(node\)/)
+  assert.match(src, /sel\.isCollapsed/)
+  // …but the guard is scoped to the card, so a selection elsewhere in the
+  // transcript cannot make the whole bookmark list dead to clicks.
+  assert.match(src, /if \(hasLiveSelection\(row\)\) return/)
+  assert.doesNotMatch(src, /if \(hasLiveSelection\(\)\) return/)
 })
 
 test('legacy localStorage keys and mirror files are adopted, not dropped', () => {

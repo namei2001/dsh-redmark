@@ -19,8 +19,8 @@ For a fresh install, load the project folder as a local bundle.
    in its toolbar (order 40). Or select text in the transcript and use the
    selection-menu "bookmark selection" action for a text-range bookmark.
 2. Give it a note (≤ 8000 chars) and save. A `turn` bookmark pins a
-   conversation turn; a `text` bookmark additionally captures a quote, offsets,
-   and prefix/suffix context.
+   conversation turn; a `text` bookmark additionally captures a quote
+   (≤ 3000 chars, formatting preserved), offsets, and prefix/suffix context.
 3. Open the bookmarks panel from the session header utility, the sidebar panel
    list, or the right-side tab. Notes are scoped per session (max 500 each).
 
@@ -36,6 +36,25 @@ the note prefilled.
 - Only the note is editable. A text bookmark's quote, offsets and node key are
   the anchors the jump resolves against, so the quoted passage is shown
   read-only while you edit and is never rewritten.
+
+## Reading a saved passage
+
+Quotes and notes render with their structure intact rather than as one flat run
+of text.
+
+- Fenced code blocks and ASCII diagrams (box-drawing frames, aligned trees, pipe
+  arrows) render in a monospaced block that scrolls horizontally, so a narrow
+  side pane cannot fold an aligned diagram into confetti. Each block has a
+  wrap/scroll toggle in its top-right corner (the `↵` / `⇄` button).
+- Headings, bullet and ordered lists, block quotes, pipe tables and horizontal
+  rules render as themselves; tables scroll sideways when too wide.
+- Inline `` `code` ``, `**bold**`, `*italic*`, `[label](https://…)` and bare
+  `http(s)://` URLs are recognised. Only `http:` and `https:` links become
+  clickable; any other scheme stays plain text.
+- A passage or note over 8 lines or 420 characters collapses behind a fade with
+  a **Show more / Show less** control.
+- Clicking a card jumps to the bookmark, but not while you have text selected in
+  it, and not when you click a link, a code scroller or a wrap toggle.
 
 ## Jump back
 
