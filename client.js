@@ -128,8 +128,6 @@ window.__ModuleLoader__.load({
         'row.open': '在会话中打开',
         'fmt.expand': '展开',
         'fmt.collapse': '收起',
-        'fmt.wrap': '切换为自动换行',
-        'fmt.scroll': '切换为横向滚动',
       },
       en: {
         'tab.bookmarks': 'Bookmarks',
@@ -189,8 +187,6 @@ window.__ModuleLoader__.load({
         'row.open': 'Open in conversation',
         'fmt.expand': 'Show more',
         'fmt.collapse': 'Show less',
-        'fmt.wrap': 'Switch to wrapping',
-        'fmt.scroll': 'Switch to horizontal scroll',
       },
     }
 
@@ -4038,8 +4034,46 @@ const ICON_PATHS = {
           i += 1
         }
         if (!run.length) { i += 1; continue }
-        if (looksLikeDiagram(run)) blocks.push({ kind: 'diagram', text: run.join('\n') })
-        else blocks.push({ kind: 'para', text: run.join('\n') })
+        if (!looksLikeDiagram(run)) { blocks.push({ kind: 'para', text: run.join('\n') }); continue }
+
+        /* One chart stays one block. A flow chart is usually written in sections
+         * separated by blank lines, and its anchor labels ("retry_exhausted_
+         * interrupt") sit on their own lines with no box drawing; emitting one
+         * block per section stacked the card as several panes with gaps between
+         * them and broke the chart into pieces.
+         *
+         * So keep absorbing following sections while (a) the merged run still
+         * scores as a diagram and (b) the candidate section is either part of
+         * the drawing itself or a short label. Blank lines are folded into the
+         * same block (at most two) and drawn as blank lines inside it. */
+        const chart = run.slice()
+        while (i < lines.length) {
+          if (lines[i] === '') {
+            let next = i
+            while (next < lines.length && lines[next] === '') next += 1
+            if (next >= lines.length) break
+            let stop = lines.length
+            for (let k = next; k < lines.length; k += 1) { if (lines[k] === '') { stop = k; break } }
+            const section = lines.slice(next, stop)
+            const labelled = section.length <= 2 && !/[。！？；]/.test(section.join(''))
+            const drawn = section.some((line) => DIAGRAM_HINT.test(line))
+            if (!labelled && !drawn) break
+            if (section.some(startsBlock)) break
+            if (!looksLikeDiagram(chart.concat([''], section))) break
+            chart.push('', '')
+            /* The section is appended here rather than left to the next
+             * iteration: a label section carries no box drawing, so the
+             * drawing-only branch below would immediately break on it and the
+             * chart would end in a dangling blank gap. */
+            for (const line of section) chart.push(line)
+            i = stop
+            continue
+          }
+          if (startsBlock(lines[i]) || !DIAGRAM_HINT.test(lines[i])) break
+          chart.push(lines[i])
+          i += 1
+        }
+        blocks.push({ kind: 'diagram', text: chart.join('\n') })
       }
       return blocks
     }
@@ -4167,37 +4201,32 @@ const ICON_PATHS = {
       return inlineNodes(text, prefix, 0)
     }
 
-    /* A code or diagram block scrolls sideways by default: re-wrapping a
-     * diagram at panel width shreds it into meaningless fragments. The toggle
-     * lets the reader trade that for wrapping on demand. */
-    function PreBlock(props) {
-      const [wrap, setWrap] = useState(false)
-      const isDiagram = props.variant === 'diagram'
-      return h('div', { className: 'dsh-bm-prebox', 'data-bm-noclick': '1' },
-        h('button', {
-          type: 'button',
-          className: 'dsh-bm-prebtn',
-          title: wrap ? tt('fmt.scroll') : tt('fmt.wrap'),
-          'aria-label': wrap ? tt('fmt.scroll') : tt('fmt.wrap'),
-          onMouseDown: stopMouse,
-          onClick: (e) => { e.preventDefault(); e.stopPropagation(); setWrap(!wrap) },
-        }, wrap ? '\u21c4' : '\u21b5'),
-        h('pre', {
-          className: 'dsh-bm-pre' + (isDiagram ? ' dsh-bm-diagram' : '') + (wrap ? ' is-wrap' : ''),
-        }, h('code', null, props.text)),
-      )
-    }
-
     function renderBlock(block, key) {
-      if (block.kind === 'code') return h(PreBlock, { key, text: block.text, variant: 'code' })
-      if (block.kind === 'diagram') return h(PreBlock, { key, text: block.text, variant: 'diagram' })
+      if (block.kind === 'code' || block.kind === 'diagram') {
+        /* Flat, not boxed. A card is already a surface; wrapping every code or
+         * diagram block in another bordered sub-card with its own corner button
+         * turned one bookmark into a stack of panels. What is left is a plain
+         * monospace run: code wraps with the prose around it, while a diagram
+         * keeps its line breaks and scrolls sideways so the box art stays
+         * aligned. The scroll region is marked with data-bm-noclick so a drag on
+         * its scrollbar never opens the bookmark. */
+        const diagram = block.kind === 'diagram'
+        return h('pre', {
+          key,
+          className: 'dsh-bm-pre' + (diagram ? ' dsh-bm-diagram' : ''),
+          'data-bm-noclick': diagram ? '1' : undefined,
+        }, h('code', null, block.text))
+      }
       if (block.kind === 'rule') return h('hr', { key, className: 'dsh-bm-fmt-rule' })
       if (block.kind === 'heading') {
         const level = block.level
         return h('div', { key, className: 'dsh-bm-fmt-h dsh-bm-fmt-h' + level }, renderInline(block.text, key))
       }
       if (block.kind === 'quote') {
-        return h('blockquote', { key, className: 'dsh-bm-fmt-quote' },
+        /* Distinct from `dsh-bm-fmt-quote`, which is the wrapper carrying the
+         * card's yellow quote bar: reusing that name here drew a second bar
+         * inside the first one. */
+        return h('blockquote', { key, className: 'dsh-bm-fmt-bq' },
           String(block.text).split('\n').map((line, n) => h('p', { key: n }, renderInline(line, key + 'q' + n))))
       }
       if (block.kind === 'list') {
@@ -4402,10 +4431,16 @@ const ICON_PATHS = {
           ),
           bm.kind === 'text' && bm.quote
             ? h(FormattedText, { text: bm.quote, variant: 'quote', foldable: true })
-            : h('span', { className: 'dsh-bm-note' + (bm.note ? '' : ' is-empty') },
-                bm.note ? h(FormattedText, { text: bm.note, variant: 'note', foldable: false }) : tt('view.noNote')),
+            : (bm.note
+                /* Rendered directly rather than inside a wrapper span: the
+                   formatter already emits a block container, and a span around
+                   it made the browser nest divs inside an inline box while
+                   re-applying an aggressive `overflow-wrap:anywhere` that broke
+                   words mid-syllable. */
+                ? h(FormattedText, { text: bm.note, variant: 'note', foldable: false })
+                : h('span', { className: 'dsh-bm-note is-empty' }, tt('view.noNote'))),
           bm.kind === 'text' && bm.quote && bm.note
-            ? h('span', { className: 'dsh-bm-note' }, h(FormattedText, { text: bm.note, variant: 'note', foldable: false }))
+            ? h(FormattedText, { text: bm.note, variant: 'note', foldable: false })
             : null,
         ),
         h('div', { className: 'dsh-bm-actions' },
@@ -4717,6 +4752,9 @@ body[data-ds-dark-theme]{
    inside the card, and anything tall folds behind one toggle instead. */
 .dsh-bm-fmt{display:flex;flex-direction:column;gap:6px;min-width:0}
 .dsh-bm-fmt-quote{font-size:12.5px;line-height:1.55;color:var(--dsw-alias-label-primary,inherit);padding-left:8px;border-left:2px solid rgba(255,204,0,.7);display:flex;flex-direction:column;gap:4px}
+/* A blockquote block inside a passage: quieter than the card's own quote bar so
+   the two edges do not read as a double frame. */
+.dsh-bm-fmt-bq{margin:0;padding-left:8px;border-left:2px solid var(--bm-hairline,rgba(127,127,127,.34));color:var(--dsw-alias-label-secondary,inherit)}
 .dsh-bm-fmt-note{font-size:12.5px;line-height:1.55;color:var(--dsw-alias-label-primary,inherit)}
 .dsh-bm-fmt-p{margin:0;white-space:pre-wrap;overflow-wrap:break-word;word-break:normal}
 .dsh-bm-fmt-h{font-weight:600;line-height:1.4;color:var(--dsw-alias-label-primary,inherit)}
@@ -4727,6 +4765,7 @@ body[data-ds-dark-theme]{
 .dsh-bm-fmt-list{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:3px}
 .dsh-bm-fmt-list li{padding-left:2px;white-space:pre-wrap;overflow-wrap:break-word;word-break:normal}
 .dsh-bm-fmt-quote > p{margin:0}
+.dsh-bm-fmt-bq > p{margin:0}
 .dsh-bm-fmt-rule{border:0;border-top:1px solid var(--bm-hairline,rgba(127,127,127,.34));margin:2px 0}
 .dsh-bm-fmt-table{overflow-x:auto;max-width:100%}
 .dsh-bm-fmt-table table{border-collapse:collapse;font-size:12px;line-height:1.5}
@@ -4737,16 +4776,28 @@ body[data-ds-dark-theme]{
 .dsh-bm-link:hover{border-bottom-color:currentColor}
 .dsh-bm-icode{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;font-size:11.5px;padding:0 3px;border-radius:4px;background:var(--bm-surface-sunken,rgba(127,127,127,.16))}
 
-/* Code and diagrams scroll sideways rather than re-wrap: a diagram folded to
-   panel width stops being a diagram. The toggle swaps in wrapping on demand. */
-.dsh-bm-prebox{position:relative;min-width:0}
-.dsh-bm-pre{margin:0;padding:6px 8px;border-radius:var(--dsw-radius-sm,8px);border:1px solid var(--bm-hairline,rgba(127,127,127,.28));background:var(--bm-surface-sunken,rgba(127,127,127,.10));font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;font-size:11.5px;line-height:1.45;white-space:pre;overflow-x:auto;overflow-y:hidden;tab-size:2}
-.dsh-bm-pre.is-wrap{white-space:pre-wrap;overflow-wrap:anywhere;overflow-x:hidden}
-.dsh-bm-pre code{font:inherit;color:inherit;white-space:inherit}
-.dsh-bm-diagram{font-size:11.5px;line-height:1.45}
-.dsh-bm-prebtn{position:absolute;top:4px;right:4px;width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;padding:0;border:1px solid var(--bm-hairline,rgba(127,127,127,.34));border-radius:5px;background:var(--bm-surface-card,rgba(20,20,22,.72));color:var(--dsw-alias-label-secondary,#888);font-size:11px;line-height:1;cursor:pointer;opacity:.55;transition:opacity .12s ease,color .12s ease}
-.dsh-bm-prebox:hover .dsh-bm-prebtn,.dsh-bm-prebtn:focus-visible{opacity:1;color:var(--dsw-alias-label-primary,inherit)}
-.dsh-bm-prebtn:focus-visible{outline:none;box-shadow:0 0 0 2px var(--bm-accent)}
+/* Code and diagram blocks are flat text, not boxes. They keep monospace so
+ * indentation still lines up, but they no longer carry a border, a background
+ * or a corner toggle: a bookmark is one card, and stacking bordered sub-panels
+ * with their own buttons inside it read as a dashboard rather than a note.
+ * Wrapping keeps the author's line breaks and still lets a long line fold
+ * instead of pushing a scrollbar into a pane this narrow. */
+.dsh-bm-pre{margin:0;padding:0;border:0;background:none;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;font-size:11.5px;line-height:1.5;white-space:pre-wrap;overflow-wrap:break-word;word-break:normal;tab-size:2;color:inherit;max-width:100%}
+.dsh-bm-pre code{font:inherit;color:inherit;white-space:inherit;overflow-wrap:inherit;word-break:inherit}
+/* A diagram is monospace with the author's line breaks kept, and it scrolls
+   sideways rather than wrapping: folding box art to the width of a narrow rail
+   shreds it, and wrapping would also make the card several times taller, which
+   is the opposite of the compact card this is meant to be. Scrolling keeps the
+   chart at its true height and alignment.
+ *
+ * No frame, no fill and no per-block button — the character of the card stays
+ * one piece of text. The scrollbar is the only affordance, so it is given a
+ * visible track and thumb instead of being left to the platform default, and the
+ * region carries data-bm-noclick so dragging it never opens the bookmark. */
+.dsh-bm-diagram{font-size:11px;line-height:1.5;white-space:pre;overflow-wrap:normal;word-break:normal;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;max-width:100%;scrollbar-width:thin;scrollbar-color:var(--bm-hairline,rgba(127,127,127,.45)) transparent}
+.dsh-bm-diagram::-webkit-scrollbar{height:6px}
+.dsh-bm-diagram::-webkit-scrollbar-thumb{background:var(--bm-hairline,rgba(127,127,127,.45));border-radius:3px}
+.dsh-bm-diagram::-webkit-scrollbar-track{background:transparent}
 
 /* Folding: the clip keeps a fixed height so the panel does not jump when a
    passage is expanded. */

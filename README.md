@@ -117,9 +117,10 @@ Then reload the bundle in DSH (or restart DSH) for it to take effect.
    wraps, `Cmd/Ctrl+Enter` saves, `Escape` cancels. Only the note is editable —
    a text bookmark's quote stays the read-only anchor the jump uses.
 3. **Read**: quotes and notes render with structure — code fences, ASCII
-   diagrams, lists, tables and inline markup. Code and diagrams scroll sideways
-   by default with a per-block wrap toggle; anything over 8 lines or 420
-   characters collapses behind a **Show more** control.
+   diagrams, lists, tables and inline markup — inside the card itself, with no
+   sub-panels or per-block buttons. Code wraps with the text; a diagram keeps its
+   alignment and scrolls sideways. Anything over 8 lines or 420 characters
+   collapses behind a **Show more** control.
 4. **Open the panel**: use the header utility button, the panel list in the
    sidebar, or the `dsh-redmark` tab on the right side.
 5. **Jump back**: click any bookmark. The engine reuses DSH's navigation rail and

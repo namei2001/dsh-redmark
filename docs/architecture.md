@@ -105,14 +105,15 @@ which is dependency-free: `parseBlocks` splits text into block records and
   degrades to plain text. Links are anchors with `rel="noreferrer noopener"` and
   an `onClick`/`onMouseDown` pair that stops the event, so a link inside a card
   never triggers the card's jump.
-- **Overflow**: code and diagrams default to `white-space: pre` with
-  `overflow-x: auto`, each with its own wrap/scroll toggle. A note stays
-  `pre-wrap` so Chinese prose wraps naturally.
-- **Folding**: over 8 lines or 420 characters, the body collapses behind a fade
+- **Overflow**: code renders flat and `pre-wrap`s with the surrounding prose; a
+  diagram keeps `white-space: pre` with `overflow-x: auto` so box art stays
+  aligned, and carries `data-bm-noclick` so a scrollbar drag never opens the
+  card. Neither gets a sub-panel frame or a per-block control — one bookmark is
+  one card. A note stays `pre-wrap` so Chinese prose wraps naturally.- **Folding**: over 8 lines or 420 characters, the body collapses behind a fade
   with an expand control (`FOLD_LINES` / `FOLD_CHARS`).
 
 The card body is a `div` with `role="button"` and `tabIndex=0` rather than a
-`button`, because a `button` may not contain the links, tables and toggles the
+`button`, because a `button` may not contain the links, tables and scrollers the
 formatter produces. Jumps are suppressed while a text selection is live
 (`hasLiveSelection`), and every interactive child carries
 `data-bm-noclick="1"` so a click on it never reaches the card.

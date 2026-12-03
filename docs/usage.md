@@ -42,10 +42,11 @@ the note prefilled.
 Quotes and notes render with their structure intact rather than as one flat run
 of text.
 
-- Fenced code blocks and ASCII diagrams (box-drawing frames, aligned trees, pipe
-  arrows) render in a monospaced block that scrolls horizontally, so a narrow
-  side pane cannot fold an aligned diagram into confetti. Each block has a
-  wrap/scroll toggle in its top-right corner (the `↵` / `⇄` button).
+- Code blocks render as flat monospace inside the card — no sub-panel, no border,
+  no per-block control — and wrap with the text around them.
+- ASCII diagrams (box-drawing frames, aligned trees, pipe arrows) are the one
+  exception: folding box art to pane width shreds it, so a diagram keeps its line
+  breaks and scrolls sideways (thin scrollbar, no frame or fill).
 - Headings, bullet and ordered lists, block quotes, pipe tables and horizontal
   rules render as themselves; tables scroll sideways when too wide.
 - Inline `` `code` ``, `**bold**`, `*italic*`, `[label](https://…)` and bare
@@ -54,7 +55,7 @@ of text.
 - A passage or note over 8 lines or 420 characters collapses behind a fade with
   a **Show more / Show less** control.
 - Clicking a card jumps to the bookmark, but not while you have text selected in
-  it, and not when you click a link, a code scroller or a wrap toggle.
+  it, and not when you click a link, a table or a diagram to scroll it.
 
 ## Jump back
 

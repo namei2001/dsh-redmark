@@ -5,6 +5,39 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.2.1] - 2026-12-03
+
+### Changed
+- A bookmark card is one surface again. The 4.2.0 renderer wrapped every code
+  and diagram block in its own bordered, rounded sub-card with a wrap/scroll
+  toggle in the corner, which turned a single bookmark into a stack of panels.
+  Blocks now render flat: monospace, inheriting the card's own padding and
+  colour, with no frame, no fill and no per-block control.
+- Code blocks wrap with the prose around them (`white-space: pre-wrap`,
+  `overflow-wrap: break-word`). A `pre` never becomes a scroll box, so nothing
+  is clipped off the right edge of the narrow side pane.
+- An ASCII diagram is the one exception: folding box art to pane width breaks
+  the boxes apart and it stops reading as a chart, so it keeps its line breaks
+  and scrolls sideways. It still carries no frame or fill, and its scroll region
+  is marked `data-bm-noclick` so a scrollbar drag cannot open the bookmark.
+- A long passage keeps folding behind a single "expand" control at the end of the
+  card. That is the only control left inside a card body.
+
+### Fixed
+- A `>` block quote rendered with the same class as the wrapper that draws the
+  yellow quote rule, so two rules stacked on top of each other. Block quotes now
+  use `dsh-bm-fmt-bq` with a quiet hairline of their own.
+- A note was wrapped in an inline `span` carrying `overflow-wrap: anywhere`,
+  which broke words mid-token and nested the block renderer's `div` inside an
+  inline element. Notes now render through `FormattedText` directly.
+- `parseBlocks` split one flow chart into several diagram blocks at its blank
+  lines, leaving gaps between the pieces. A diagram now absorbs the label and
+  connector sections that continue it, so it renders as a single block.
+
+### Removed
+- The `fmt.wrap` / `fmt.scroll` locale strings, which only the deleted per-block
+  toggle used.
+
 ## [4.2.0] - 2026-12-03
 
 ### Added

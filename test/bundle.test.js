@@ -132,11 +132,23 @@ test('the formatter is dependency-free, link-safe and single-pass', () => {
   for (const fn of ['parseBlocks', 'inlineNodes', 'renderBlock', 'FormattedText', 'normalizeBlockText', 'looksLikeDiagram']) {
     assert.match(src, new RegExp('function ' + fn + '\\('), `missing ${fn}`)
   }
-  // Code and diagram blocks scroll sideways and can be switched to wrapping.
+  // Code and diagram blocks stay flat: one card must not become a stack of
+  // bordered sub-panels with a corner button on each.
   assert.match(src, /className: 'dsh-bm-pre' \+/)
-  assert.match(src, /is-wrap/)
+  assert.doesNotMatch(src, /dsh-bm-prebox/)
+  assert.doesNotMatch(src, /dsh-bm-prebtn/)
+  assert.doesNotMatch(src, /is-wrap/)
+  // Code wraps so indentation survives inside a narrow rail; the pre itself
+  // never becomes a scroll box.
+  assert.match(src, /\.dsh-bm-pre\{[^}]*white-space:pre-wrap/)
+  assert.match(src, /\.dsh-bm-pre\{[^}]*overflow-wrap:break-word/)
+  assert.doesNotMatch(src, /\.dsh-bm-pre\{[^}]*overflow-x:auto/)
+  // A diagram is the one exception: folding box art to pane width breaks it
+  // apart, so it keeps its line breaks and scrolls sideways instead.
+  assert.match(src, /\.dsh-bm-diagram\{[^}]*white-space:pre/)
+  assert.match(src, /\.dsh-bm-diagram\{[^}]*overflow-x:auto/)
+  assert.match(src, /'data-bm-noclick': diagram \? '1' : undefined/)
   // Folding is opt-in per card and its toggle is excluded from the click target.
-  assert.match(src, /data-bm-noclick/)
   assert.match(src, /dsh-bm-fold/)
 })
 
