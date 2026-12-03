@@ -10,7 +10,9 @@ const read = (p) => readFileSync(join(root, p), 'utf8')
 test('package.json is a complete DSH bundle manifest', () => {
   const pkg = JSON.parse(read('package.json'))
   assert.equal(pkg.name, '@local/dsh-redmark')
-  assert.equal(pkg.version, '4.0.9')
+  /* Shape only: pinning the exact version here turned every release into a test
+     edit, and a stale pin never caught anything the release itself did not. */
+  assert.match(pkg.version, /^4\.\d+\.\d+$/)
   assert.equal(pkg.type, 'module')
   assert.equal(pkg.private, true)
   assert.equal(pkg.dsh.bundle.patch, './cordis.patch.yml')
@@ -46,8 +48,16 @@ test('host half declares its webServer inject and route constants', () => {
   assert.match(src, /\/dsh-redmark/)
   assert.match(src, /TRACE_MAX_BYTES = 1024 \* 1024/)
   assert.match(src, /MAX_LIST = 500/)
-  assert.match(src, /MAX_NOTE = 2000/)
+  assert.match(src, /MAX_NOTE = 8000/)
   assert.match(src, /MAX_DB_BYTES = 16 \* 1024 \* 1024/)
+})
+
+test('both halves agree on the note cap', () => {
+  const host = /const MAX_NOTE = (\d+)/.exec(read('index.js'))
+  const client = /const MAX_NOTE = (\d+)/.exec(read('client.js'))
+  assert.ok(host, 'index.js declares MAX_NOTE')
+  assert.ok(client, 'client.js declares MAX_NOTE')
+  assert.equal(client[1], host[1])
 })
 
 test('client half registers the panel, slots and jump-back machinery', () => {
@@ -78,6 +88,24 @@ test('client half guards session-scoped jumps and passage centring', () => {
   assert.match(src, /function nodeStepOf/)
   assert.match(src, /still-loading/)
   assert.match(src, /jump\.quotePending/)
+})
+
+test('the row editor saves on the chord, wraps on Enter, and never rewrites anchors', () => {
+  const src = read('client.js')
+  // Editing lives on the card itself; the old unmounted list view is gone.
+  assert.match(src, /function MarkRow\(props\)/)
+  assert.doesNotMatch(src, /function BookmarkView\(props\)/)
+  assert.match(src, /className: 'dsh-bm-item is-editing'/)
+  // Enter must insert a newline: only the Cmd/Ctrl chord commits.
+  assert.match(src, /e\.key === 'Enter' && \(e\.metaKey \|\| e\.ctrlKey\)/)
+  assert.doesNotMatch(src, /e\.key === 'Enter' && !e\.shiftKey/)
+  // Both hosts pass an editor; only `note` is ever patched.
+  assert.equal((src.match(/onEdit: edit,/g) || []).length, 2)
+  assert.match(src, /updateBookmark\(bm\.sessionId, bm\.id, \{ note \}\)/)
+  assert.match(src, /updateBookmark\(sessionId, bm\.id, \{ note \}\)/)
+  assert.doesNotMatch(src, /updateBookmark\([^)]*nodeKey/)
+  // The quoted passage stays readable but is not a jump target while editing.
+  assert.match(src, /dsh-bm-quote is-static/)
 })
 
 test('legacy localStorage keys and mirror files are adopted, not dropped', () => {

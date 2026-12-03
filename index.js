@@ -33,7 +33,10 @@ const ROUTE = '/dsh-redmark'
  * the browser copy silently became the only copy. */
 const MAX_BODY = 4 * 1024 * 1024
 const MAX_LIST = 500
-const MAX_NOTE = 2000
+/* Mirrors `MAX_NOTE` in client.js: the host clip must never be the tighter of
+ * the two, or a note the editor accepted would come back truncated after a
+ * mirror round-trip. */
+const MAX_NOTE = 8000
 /* Refuse to let a forged session id grow the file without bound. */
 const MAX_DB_BYTES = 16 * 1024 * 1024
 const SESSION_ID = /^[A-Za-z0-9_.:@-]{1,160}$/

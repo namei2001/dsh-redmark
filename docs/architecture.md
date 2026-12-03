@@ -30,7 +30,7 @@ from `localStorage` when it is absent (apply() logs
   rather than silently reset.
 - `persist()` writes atomically via a temp file plus `rename`, serialized
   through a write chain.
-- Records are sanitized server-side; `MAX_LIST = 500`, `MAX_NOTE = 2000`.
+- Records are sanitized server-side; `MAX_LIST = 500`, `MAX_NOTE = 8000`.
 - Erasing all bookmarks keeps a `.erased-<timestamp>` backup.
 - A failed write returns `507`, which the Web half treats as "not durable" and
   keeps the in-memory/localStorage copy authoritative.

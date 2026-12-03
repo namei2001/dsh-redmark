@@ -51,7 +51,12 @@ window.__ModuleLoader__.load({
     const ENDPOINT = '/dsh-redmark'
     /* Kept in step with the host cap so the mirror never truncates silently. */
     const MAX_LIST = 500
-    const MAX_NOTE = 2000
+    /* 8000 characters is roughly a page of prose. The cap only guards the
+       mirror and localStorage: a note that hits it is clipped, never rejected,
+       and `writeLocal` keeps an in-memory copy when the quota refuses the
+       write, so a long note degrades to "this page run only" instead of
+       vanishing. */
+    const MAX_NOTE = 8000
 
     /* ------------------------------------------------------------------ */
     /* locale                                                             */
@@ -2943,149 +2948,6 @@ const ICON_PATHS = {
     }
 
     /* ------------------------------------------------------------------ */
-    /* view: the bookmark list                                            */
-    /* ------------------------------------------------------------------ */
-
-    function BookmarkView(props) {
-      const sessionId = props.sessionId
-      const openView = props.openView
-      useLocaleTick()
-      const list = useBookmarks(sessionId)
-      const [editing, setEditing] = useState(null)
-      const [draft, setDraft] = useState('')
-      const editRef = useRef(null)
-
-      /* Grow the row editor with its content where the engine has no
-       * `field-sizing` support: 0 height to measure, then the scrollHeight. */
-      useEffect(() => {
-        const el = editRef.current
-        if (!el || typeof el.scrollHeight !== 'number') return
-        /* `CSS` in this module is the injected style-sheet string, which shadows
-         * the browser's global `CSS` object: the old `typeof CSS !== 'undefined'
-         * && CSS.supports(...)` guard was therefore always false and the manual
-         * measurement below always ran. Reach the real object explicitly. */
-        const engine = globalThis.CSS
-        if (engine && typeof engine.supports === 'function' && engine.supports('field-sizing', 'content')) return
-        el.style.height = 'auto'
-        el.style.height = Math.min(180, Math.max(30, el.scrollHeight)) + 'px'
-      }, [draft, editing])
-
-      const sorted = useMemo(
-        () => list
-          .filter((bm) => bm && bm.sessionId ? bm.sessionId === sessionId : true)
-          .slice()
-          .sort((a, b) => a.turn - b.turn),
-        [list, sessionId],
-      )
-
-      const beginEdit = (am) => { setEditing(am.id); setDraft(am.note || '') }
-      const cancelEdit = () => { setEditing(null); setDraft('') }
-      const commitEdit = () => {
-        if (editing) updateBookmark(sessionId, editing, { note: clipNote(draft.trim()) })
-        cancelEdit()
-      }
-
-      /* The outcome is reported through the body-level toast: this view
-       * unmounts as soon as the chat view activates. */
-      const jump = (am) => { void jumpTo(openView, am.turn, sessionId, am.seq, am) }
-
-      const rows = sorted.map((am) => {
-        const label = turnLabel(am.turn)
-        if (editing === am.id) {
-          return h('li', { key: am.id, className: 'dsh-bm-item is-editing' },
-            h('div', { className: 'dsh-bm-edit-body' },
-              h('div', { className: 'dsh-bm-meta' },
-                h('span', { className: 'dsh-bm-turn' }, label),
-                h('span', { className: 'dsh-bm-time' }, fmtTime(am.createdAt)),
-              ),
-              h('textarea', {
-                className: 'dsh-bm-input dsh-bm-note-input dsh-bm-edit-input',
-                ref: editRef,
-                value: draft,
-                rows: 1,
-                autoFocus: true,
-                spellCheck: false,
-                placeholder: tt('tail.placeholder'),
-                'aria-label': tt('view.edit'),
-                onChange: (e) => setDraft(e.target.value),
-                onKeyDown: (e) => {
-                  e.stopPropagation()
-                  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commitEdit() }
-                  if (e.key === 'Escape') cancelEdit()
-                },
-              }),
-              h('div', { className: 'dsh-bm-actions' },
-                h('button', {
-                  type: 'button',
-                  className: 'dsh-bm-btn dsh-bm-btn-primary',
-                  title: tt('view.save'),
-                  'aria-label': tt('view.save'),
-                  onClick: commitEdit,
-                }, Icon('check')),
-                h('button', {
-                  type: 'button',
-                  className: 'dsh-bm-btn',
-                  title: tt('view.cancel'),
-                  'aria-label': tt('view.cancel'),
-                  onClick: cancelEdit,
-                }, Icon('close')),
-              ),
-            ),
-          )
-        }
-        return h('li', { key: am.id, className: 'dsh-bm-item' },
-          h('button', {
-            type: 'button',
-            className: 'dsh-bm-line',
-            title: tt('view.jump'),
-            onClick: () => jump(am),
-          },
-            h('div', { className: 'dsh-bm-meta' },
-              h('span', { className: 'dsh-bm-turn' }, label),
-              h('span', { className: 'dsh-bm-time' }, fmtTime(am.createdAt)),
-            ),
-            h('span', {
-              className: 'dsh-bm-note' + (am.note ? '' : ' is-empty'),
-              title: am.note || '',
-            }, am.note || tt('view.noNote')),
-          ),
-          h('div', { className: 'dsh-bm-actions' },
-            h('button', {
-              type: 'button',
-              className: 'dsh-bm-btn',
-              title: tt('view.edit'),
-              'aria-label': tt('view.edit'),
-              onClick: () => beginEdit(am),
-            }, Icon('pencil')),
-            h('button', {
-              type: 'button',
-              className: 'dsh-bm-btn dsh-bm-del',
-              title: tt('view.remove'),
-              'aria-label': tt('view.remove'),
-              onClick: () => removeBookmark(sessionId, am.id),
-            }, Icon('trash')),
-          ),
-        )
-      })
-
-      return h('div', { className: 'dsh-bm-view' },
-        h('div', { className: 'dsh-bm-head' },
-          h('span', { className: 'dsh-bm-head-icon dsh-bm-emoji', style: { fontSize: '15px' } }, BOOKMARK_EMOJI),
-          h('span', { className: 'dsh-bm-view-title' }, tt('view.title')),
-          h('span', { className: 'dsh-bm-count' }, String(sorted.length)),
-          h('span', { className: 'dsh-bm-head-hint' }, tt('view.hint')),
-        ),
-
-        sorted.length === 0
-          ? h('div', { className: 'dsh-bm-empty' },
-              h('div', { className: 'dsh-bm-empty-icon' }, h('span', { className: 'dsh-bm-emoji', style: { fontSize: '30px' } }, BOOKMARK_EMOJI)),
-              h('div', { className: 'dsh-bm-empty-text' }, tt('view.empty')),
-            )
-          : h('ul', { className: 'dsh-bm-list' }, rows),
-      )
-    }
-
-    /* ------------------------------------------------------------------ */
     /* per-turn bookmark button (turn tail)                               */
     /* ------------------------------------------------------------------ */
 
@@ -3972,11 +3834,121 @@ const ICON_PATHS = {
       }, BOOKMARK_EMOJI)
     }
 
+    /* One bookmark card. It is also its own inline editor: a note belongs to the
+       row it describes, and a dialog would hide the passage the note is about.
+       Editing only ever touches `note`. For a text bookmark `quote` / `nodeKey` /
+       `start` / `end` are the anchors that `quoteRange`, `paintHighlights` and
+       `centrePassage` resolve the jump against, so they are shown read-only and
+       never rewritten here. */
     function MarkRow(props) {
       const bm = props.bm
       const onOpen = props.onOpen
       const onDelete = props.onDelete
+      const onEdit = props.onEdit
       const showSession = !!props.showSession
+      const [editing, setEditing] = useState(false)
+      const [draft, setDraft] = useState('')
+      const editRef = useRef(null)
+
+      /* Grow the editor with its content where the engine has no `field-sizing`
+       * support: 0 height to measure, then the scrollHeight.
+       *
+       * `CSS` in this module is the injected style-sheet string, which shadows
+       * the browser's global `CSS` object, so the real object is reached
+       * explicitly. Without this the feature test would read the string and the
+       * manual measurement would be skipped on every engine. */
+      useEffect(() => {
+        if (!editing) return undefined
+        const el = editRef.current
+        if (!el || typeof el.scrollHeight !== 'number') return undefined
+        const fit = () => {
+          const engine = globalThis.CSS
+          if (engine && typeof engine.supports === 'function' && engine.supports('field-sizing', 'content')) return
+          el.style.height = 'auto'
+          el.style.height = Math.min(320, Math.max(30, el.scrollHeight)) + 'px'
+        }
+        fit()
+        return undefined
+      }, [editing, draft])
+
+      const begin = () => {
+        if (typeof onEdit !== 'function') return
+        setDraft(bm.note || '')
+        setEditing(true)
+      }
+      const cancel = () => { setEditing(false); setDraft('') }
+      const commit = () => {
+        if (typeof onEdit === 'function') onEdit(bm, clipNote(draft.trim()))
+        setEditing(false)
+        setDraft('')
+      }
+
+      const label = bm.kind === 'text' ? tt('page.textKind') : turnLabel(bm.turn)
+
+      if (editing) {
+        return h('li', { className: 'dsh-bm-item is-editing' },
+          h('div', { className: 'dsh-bm-edit-body' },
+            h('div', { className: 'dsh-bm-meta' },
+              h('span', { className: 'dsh-bm-turn' }, label),
+              showSession
+                ? h('span', { className: 'dsh-bm-session' }, bm.sessionTitle || resolveSessionTitle(bm.sessionId))
+                : null,
+              h('span', { className: 'dsh-bm-time' }, fmtTime(bm.createdAt)),
+            ),
+            /* The quoted passage stays visible while the note is edited: it is
+               the context the note is written against, and dropping it made the
+               editor look like it belonged to a different row. */
+            bm.kind === 'text' && bm.quote
+              ? h('div', { className: 'dsh-bm-quote is-static' }, bm.quote)
+              : null,
+            h('textarea', {
+              className: 'dsh-bm-input dsh-bm-note-input dsh-bm-edit-input',
+              ref: editRef,
+              value: draft,
+              rows: 1,
+              autoFocus: true,
+              spellCheck: false,
+              placeholder: tt('tail.placeholder'),
+              'aria-label': tt('view.edit'),
+              onChange: (e) => setDraft(e.target.value),
+              onKeyDown: (e) => {
+                /* Enter inserts a newline (a note is prose); the save chord is
+                   Cmd/Ctrl+Enter, Escape cancels. The window-level hotkeys listen
+                   in the capture phase, so they cannot be blocked from here --
+                   they skip editable targets instead (see the find hotkey). */
+                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  commit()
+                  return
+                }
+                if (e.key === 'Escape') {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  cancel()
+                }
+              },
+            }),
+            h('div', { className: 'dsh-bm-actions' },
+              h('button', {
+                type: 'button',
+                className: 'dsh-bm-btn dsh-bm-btn-primary',
+                title: tt('view.save'),
+                'aria-label': tt('view.save'),
+                onClick: commit,
+              }, Icon('check')),
+              h('button', {
+                type: 'button',
+                className: 'dsh-bm-btn',
+                title: tt('view.cancel'),
+                'aria-label': tt('view.cancel'),
+                onClick: cancel,
+              }, Icon('close')),
+            ),
+          ),
+        )
+      }
+
       return h('li', { className: 'dsh-bm-item' },
         h('button', {
           type: 'button',
@@ -3985,8 +3957,7 @@ const ICON_PATHS = {
           onClick: () => onOpen(bm),
         },
           h('div', { className: 'dsh-bm-meta' },
-            h('span', { className: 'dsh-bm-turn' },
-              bm.kind === 'text' ? tt('page.textKind') : turnLabel(bm.turn)),
+            h('span', { className: 'dsh-bm-turn' }, label),
             showSession
               ? h('span', { className: 'dsh-bm-session' }, bm.sessionTitle || resolveSessionTitle(bm.sessionId))
               : null,
@@ -4000,16 +3971,26 @@ const ICON_PATHS = {
             ? h('span', { className: 'dsh-bm-note' }, bm.note)
             : null,
         ),
-        onDelete
-          ? h('div', { className: 'dsh-bm-actions' },
-              h('button', {
+        h('div', { className: 'dsh-bm-actions' },
+          typeof onEdit === 'function'
+            ? h('button', {
                 type: 'button',
                 className: 'dsh-bm-btn',
+                title: tt('view.edit'),
+                'aria-label': tt('view.edit'),
+                onClick: () => begin(),
+              }, Icon('pencil'))
+            : null,
+          onDelete
+            ? h('button', {
+                type: 'button',
+                className: 'dsh-bm-btn dsh-bm-del',
                 title: tt('view.remove'),
                 'aria-label': tt('view.remove'),
                 onClick: () => onDelete(bm),
-              }, Icon('trash')))
-          : null,
+              }, Icon('trash'))
+            : null,
+        ),
       )
     }
 
@@ -4057,6 +4038,7 @@ const ICON_PATHS = {
 
       const open = (bm) => openSessionAndJump(bm.sessionId, bm.turn, bm.seq, bm)
       const drop = (bm) => { removeBookmark(bm.sessionId, bm.id); paintHighlights(bm.sessionId) }
+      const edit = (bm, note) => { updateBookmark(bm.sessionId, bm.id, { note }) }
 
       return h('section', { className: 'dsh-bm-page' },
         h('div', { className: 'dsh-bm-page-wrap' },
@@ -4107,6 +4089,7 @@ const ICON_PATHS = {
                       key: bm.sessionId + ':' + bm.id,
                       bm,
                       onOpen: open,
+                      onEdit: edit,
                       onDelete: drop,
                     }))),
                 )),
@@ -4124,6 +4107,11 @@ const ICON_PATHS = {
       const rows = list.slice().sort((a, b) => a.turn - b.turn)
 
       useEffect(() => { if (sessionId) paintHighlights(sessionId) }, [sessionId, tick])
+
+      const edit = (bm, note) => {
+        updateBookmark(sessionId, bm.id, { note })
+        paintHighlights(sessionId)
+      }
 
       return h('div', { className: 'dsh-bm-rail-body' },
         h('div', { className: 'dsh-bm-rail-head' },
@@ -4147,6 +4135,7 @@ const ICON_PATHS = {
                 key: bm.id,
                 bm,
                 onOpen: (x) => { void jumpInPlace(x.turn, sessionId, x.seq, x) },
+                onEdit: edit,
                 onDelete: (x) => { removeBookmark(sessionId, x.id); paintHighlights(sessionId) },
               }))),
       )
@@ -4264,13 +4253,10 @@ body[data-ds-dark-theme]{
 .dsh-bm-icon{display:block;flex:0 0 auto;pointer-events:none}
 .dsh-bm-emoji{display:inline-block;line-height:1;font-size:1em;font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif}
 
-/* ---------- bookmarks view ---------- */
-.dsh-bm-view{display:flex;flex-direction:column;height:100%;min-height:0;overflow:hidden;color:var(--dsw-alias-label-primary,inherit);font-size:13px;line-height:1.5}
-.dsh-bm-head{display:flex;align-items:center;gap:8px;padding:11px 14px;flex:0 0 auto;border-bottom:1px solid var(--bm-hairline-soft,rgba(127,127,127,.18));background:var(--bm-surface-card,rgba(0,0,0,0))}
-.dsh-bm-head-icon{display:flex;color:var(--bm-accent)}
-.dsh-bm-view-title{font-size:13px;font-weight:600;letter-spacing:.01em}
+/* ---------- bookmark cards ---------- */
+/* The count chip is shared by the left page's group heads and the right pane's
+   title row; the rest of the removed list view's chrome went with it. */
 .dsh-bm-count{font-size:11px;font-weight:600;line-height:17px;min-width:17px;padding:0 5px;border-radius:9px;text-align:center;color:var(--bm-accent);background:var(--bm-chip-bg,rgba(74,125,255,.12));border:1px solid var(--bm-hairline-soft,rgba(127,127,127,.18))}
-.dsh-bm-head-hint{margin-left:auto;font-size:11px;color:var(--dsw-alias-label-secondary,#888);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:52%}
 
 .dsh-bm-list{list-style:none;margin:0;padding:10px 12px 16px;overflow-y:auto;flex:1;min-height:0;display:flex;flex-direction:column;gap:8px}
 
@@ -4315,13 +4301,19 @@ body[data-ds-dark-theme]{
  * = 30px floor, and 4px steps above that. field-sizing does the growth where
  * the engine supports it; the effect in the component covers the rest. */
 .dsh-bm-note-input{display:block;flex:0 0 auto;align-self:stretch;width:100%;box-sizing:border-box;height:auto;min-height:28px;max-height:min(40vh,240px);padding:4px 7px;border-radius:var(--dsw-radius-sm,8px);line-height:18px;font-size:11.5px;overflow-y:auto;resize:none;field-sizing:content;white-space:pre-wrap;overflow-wrap:anywhere}
-/* Same auto-wrap behaviour for the row editor inside the bookmarks list. */
-.dsh-bm-edit-input{font-size:12px;line-height:1.45;min-height:30px;max-height:180px;border:none;background:transparent;color:var(--dsw-alias-label-secondary,#86868b);padding:2px 0}
-.dsh-bm-edit-input:focus{color:var(--dsw-alias-label-primary,inherit)}
-.dsh-bm-edit-input::placeholder{color:var(--dsw-alias-label-tertiary,rgba(134,134,139,.6))}
+/* Row editor. Prose needs a readable field, not a faint ghost line: the old one
+ * was transparent with secondary-label text, so a two-line note read as
+ * disabled. It keeps the same auto-wrap + auto-grow contract as the popover
+ * (no manual resize handle), and its height budget leaves a whole-page note
+ * possible without ever letting a line clip: 5px padding + 19px line + 5px
+ * padding + 2px border = 31px floor. */
+.dsh-bm-edit-input{font-size:12.5px;line-height:19px;min-height:31px;max-height:min(45vh,320px);padding:5px 8px;border-radius:var(--dsw-radius-sm,8px)}
+.dsh-bm-edit-input::placeholder{color:var(--dsw-alias-label-secondary,#888);opacity:.8}
 
-.dsh-bm-edit-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:7px;padding:10px 12px}
+.dsh-bm-edit-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;padding:0}
 .dsh-bm-edit-body .dsh-bm-actions{padding:0;justify-content:flex-end}
+/* The quoted passage is context while editing, not a jump target. */
+.dsh-bm-quote.is-static{cursor:default}
 
 
 
@@ -4648,7 +4640,12 @@ body[data-ds-dark-theme] .dsh-bm-pop{background-color:rgba(46,49,58,.5);backgrou
               toggleFind()
               return
             }
-            if (key === 'Escape' && findState.open) {
+            /* Escape only closes the find bar when no text field owns the key:
+               a note editor cancels itself on Escape, and stealing the key from
+               it also closed the bar the reader had open behind the card. The
+               bar's own input handles Escape locally, so this does not weaken
+               the shortcut. */
+            if (key === 'Escape' && findState.open && !inEditable()) {
               event.preventDefault()
               event.stopPropagation()
               toggleFind(false)

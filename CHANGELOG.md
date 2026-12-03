@@ -5,6 +5,42 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.1.0] - 2026-12-03
+
+### Added
+- Existing bookmarks can be edited in place. Every card in the right-pane tab and
+  on the "All bookmarks" page now carries a pencil button left of the delete
+  button; clicking it turns that card into an editor with the note prefilled, a
+  highlighted border, and Save / Cancel buttons.
+- Editing only ever writes `note`. A text bookmark's `quote`, `nodeKey`, `start`
+  and `end` are the anchors the jump resolves against (`quoteRange`,
+  `paintHighlights`, `centrePassage`), so the quoted passage is shown read-only
+  while the note is edited and is never rewritten.
+
+### Changed
+- The row editor is a readable prose field instead of a faint single line:
+  `12.5px` text on the normal line height in the normal label colour, with the
+  field styling of the popover. It wraps and grows with its content
+  (`field-sizing: content` where the engine has it, a `scrollHeight` pass
+  otherwise) up to `min(45vh, 320px)`, and has no manual resize handle.
+- `Enter` now inserts a newline and `Cmd/Ctrl+Enter` saves; `Escape` cancels.
+  The old editor committed on bare `Enter`, which made a multi-line note
+  impossible.
+- The note cap is `8000` characters (was `2000`) in both halves. A note that
+  hits the cap is clipped, never rejected, and the in-memory copy keeps it for
+  the page run when the `localStorage` quota refuses the write.
+
+### Removed
+- `BookmarkView`, the list view that stopped being reachable when bookmarks
+  moved to the left panel and the right rail. Its inline editor was the starting
+  point for the one now on the card. The CSS that only it used went with it.
+
+### Fixed
+- `Escape` in a note editor also closed the in-conversation find bar, because
+  the window-level handler is registered in the capture phase and cannot be
+  stopped from the field. The handler now skips editable targets, so the
+  editor's own `Escape` cancels the edit and the bar keeps its own shortcut.
+
 ## [4.0.9] - 2026-11-25
 
 ### Fixed
