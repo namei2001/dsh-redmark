@@ -109,15 +109,18 @@ Then reload the bundle in DSH (or restart DSH) for it to take effect.
 
 1. **Bookmark**: hover an assistant message in a long conversation and click the
    bookmark action in its toolbar (or select text and use the selection menu),
-   then enter a note and save (≤ 2000 chars; max 500 per session).
-2. **Open the panel**: use the header utility button, the panel list in the
+   then enter a note and save (≤ 8000 chars; max 500 per session).
+2. **Edit**: each card has a pencil button left of the delete button. `Enter`
+   wraps, `Cmd/Ctrl+Enter` saves, `Escape` cancels. Only the note is editable —
+   a text bookmark's quote stays the read-only anchor the jump uses.
+3. **Open the panel**: use the header utility button, the panel list in the
    sidebar, or the `dsh-redmark` tab on the right side.
-3. **Jump back**: click any bookmark. The engine reuses DSH's navigation rail and
+4. **Jump back**: click any bookmark. The engine reuses DSH's navigation rail and
    scroll anchors, pages in older history when needed, and lands precisely on
    the target turn.
-4. **Find**: focus the transcript and press `Ctrl/Cmd+F` to open the find bar;
+5. **Find**: focus the transcript and press `Ctrl/Cmd+F` to open the find bar;
    matching turns are highlighted and navigable step by step.
-5. **Export / recover**: the authoritative copy lives in browser `localStorage`;
+6. **Export / recover**: the authoritative copy lives in browser `localStorage`;
    if the Host route is available it is also mirrored to
    `%USERPROFILE%\.dsh\dsh-redmark.json` (or `<DSH_HOME>`).
 

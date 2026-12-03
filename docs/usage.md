@@ -18,11 +18,24 @@ For a fresh install, load the project folder as a local bundle.
 1. In a conversation, hover an assistant message and use the **bookmark** action
    in its toolbar (order 40). Or select text in the transcript and use the
    selection-menu "bookmark selection" action for a text-range bookmark.
-2. Give it a short note (≤ 2000 chars) and save. A `turn` bookmark pins a
+2. Give it a note (≤ 8000 chars) and save. A `turn` bookmark pins a
    conversation turn; a `text` bookmark additionally captures a quote, offsets,
    and prefix/suffix context.
 3. Open the bookmarks panel from the session header utility, the sidebar panel
    list, or the right-side tab. Notes are scoped per session (max 500 each).
+
+## Edit a note
+
+Every card in the right-side tab and on the "All bookmarks" page has a pencil
+button left of the delete button. Clicking it turns that card into an editor with
+the note prefilled.
+
+- `Enter` inserts a newline, `Cmd/Ctrl+Enter` saves, `Escape` cancels.
+- The field wraps and grows with its content up to `min(45vh, 320px)`; there is
+  no manual resize handle.
+- Only the note is editable. A text bookmark's quote, offsets and node key are
+  the anchors the jump resolves against, so the quoted passage is shown
+  read-only while you edit and is never rewritten.
 
 ## Jump back
 
