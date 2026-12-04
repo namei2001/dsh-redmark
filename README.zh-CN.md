@@ -6,7 +6,7 @@
 [English](README.md) · [中文](README.zh-CN.md)
 
 [![CI](https://github.com/namei2001/dsh-redmark/actions/workflows/ci.yml/badge.svg)](https://github.com/namei2001/dsh-redmark/actions)
-![Version](https://img.shields.io/badge/version-4.0.9-blue)
+![Version](https://img.shields.io/badge/version-4.4.0-blue)
 ![Node](https://img.shields.io/badge/node-%3E%3D18-green)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platform](https://img.shields.io/badge/platform-DSH%20Web%20Bundle-orange)
@@ -19,6 +19,7 @@
 - [快速上手](#快速上手)
 - [项目结构](#项目结构)
 - [跳回与跟随守卫：优化历程](#跳回与跟随守卫优化历程)
+- [卡片渲染与标签：优化历程](#卡片渲染与标签优化历程)
 - [数据与隐私](#数据与隐私)
 - [诊断与排障](#诊断与排障)
 - [开发命令](#开发命令)
@@ -60,7 +61,7 @@
 ```json
 {
   "name": "@local/dsh-redmark",
-  "version": "4.0.9",
+  "version": "4.4.0",
   "type": "module",
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
@@ -159,6 +160,38 @@ reveal align ok=true turn=63 before=... after=...            ← 跳转对齐正
 
 完整机制与判据见 [docs/architecture.md](docs/architecture.md)。
 
+## 卡片渲染与标签：优化历程
+
+卡片本身与「全部书签」页也各有自己的迭代轮次。每一轮都从一张看错的截图出发，而不是靠猜——与上面的跳转工作同一条证据优先的路子。
+
+**第 1 轮：备注看不清（4.1.0）。** 行内编辑器复用了 `.dsh-bm-edit-input`，而那套样式是给单行输入框写的：透明底、无边框、次要文字色、12 px。多行备注因此看起来像一段禁用状态的正文。
+
+- 换成真正的输入区：12.5 px / 19 px 行高、有可见的字段底色；引擎支持时用 `field-sizing: content`，否则用 `scrollHeight` 兜底并封顶 `min(45vh, 320px)`。不提供拖拽把手。
+- Enter 改为换行，`Cmd/Ctrl+Enter` 保存——与更早那版行内编辑器相反，因为备注是散文，不是标题。
+- `MAX_NOTE` 2000 → 8000，两半端同步，并加了断言防止两个常量各自漂移。
+- 删除 `BookmarkView`（一个无任何 slot 引用的编辑器），而不是把它的怪癖继续往前搬。
+
+**第 2 轮：卡片长出一堆子面板（4.2.0 → 4.2.1）。** 第一版结构化渲染器给每个代码块、每个 ASCII 流程图都套上独立带边框的面板，各自配一个换行/横滚切换按钮。与参考设计并排一看，像在书签上焊了一块控制面板。
+
+- 压回单一表面：块内联渲染，无子边框、无逐块控件；每张卡片只保留一个「展开 / 收起」。
+- 代码随正文折行。流程图是唯一例外——保留 `white-space: pre` 横向滚动，因为把框线图折到窄栏宽会把图撕碎。
+- 顺带修掉两个缺陷：`<blockquote>` 复用了画外层引用黄竖线的类名（出现双竖线）；备注被包在带 `overflow-wrap: anywhere` 的 `<span>` 里，会在词中间断开。
+- `Range.toString()` 会把一张流程图按空行拆成多段，`parseBlocks` 现在会把流程图的后续段落吸收进同一块。
+
+**第 3 轮：标题和它的列表到卡片时成了一段（4.3.0）。** 用无头 Chrome 实测：`Range.toString()` 在块边界只给一个 `\n`，而列表符号存在于元素的语义里、不在任何文本节点中。问题在采集层，不在渲染层。
+
+- `selectionRichText(range)` 遍历 `range.cloneContents()`，把元素树还原成 Markdown——标题、带 `start` 的嵌套列表、引用块、管道表格、围栏代码——写进与平文本 quote 并列的展示用 `rich` 字段。
+- `quote` 与保存的偏移量仍然是跳转锚点；围栏被截断时会补上闭合，避免它吞掉卡片后半段；本身只是纯文本的段落保持纯文本。
+
+**第 4 轮：每个会话都成了一串会话 ID（4.4.0）。** 分组标题显示 `session-2518`，因为标题是从「单会话快照」读的，而那个快照只携带转录状态、从来没有标题。
+
+- 改读 sessions list 快照，名称按此顺序解析：shell 标题 → 工作目录末段 → 首条提问预览 → 行上存储的 `sessionTitle` → 短 ID。只有在完全没有名称时 ID 才当标题，这样两个未命名会话仍可区分；否则它降级为一个弱化标签。
+- 书签记录 `sessionTitle` 与 `projectPath`，并在每次保存时刷新（会话常在第一条书签之后一两轮才拿到名字）。
+- 分组头改为两行——名称在上，`项目 · 时间窗` 在下——搜索同时覆盖会话名与项目名，而不只是备注和引用。
+- 在字段存在之前存下的行会在加载时回填一次，且只写缺失字段，避免写入反过来触发自身。
+
+逐版本记录见 [CHANGELOG.md](CHANGELOG.md)，机制说明见 [docs/architecture.md](docs/architecture.md)。
+
 ## 数据与隐私
 
 | 数据 | 位置 | 性质 |
@@ -208,8 +241,8 @@ $proj = "C:\Users\EDY\Documents\deepseek-harness\default-workspace\dsh-redmark"
 预期输出：
 
 ```
-Bundle check OK: @local/dsh-redmark@4.0.9
-# 8 tests passed
+Bundle check OK: @local/dsh-redmark@4.4.0
+# 17 tests passed
 ```
 
 > `--experimental-test-isolation=none` 仅 DSH 沙箱需要：默认测试隔离的子进程 spawn 会被沙箱以 `Error: spawn EPERM` 拒绝。普通 CI（`node --test test/*.test.js`）不需要该参数。

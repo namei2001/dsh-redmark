@@ -9,7 +9,7 @@
 [English](README.md) · [中文](README.zh-CN.md)
 
 [![CI](https://github.com/namei2001/dsh-redmark/actions/workflows/ci.yml/badge.svg)](https://github.com/namei2001/dsh-redmark/actions)
-![Version](https://img.shields.io/badge/version-4.0.9-blue)
+![Version](https://img.shields.io/badge/version-4.4.0-blue)
 ![Node](https://img.shields.io/badge/node-%3E%3D18-green)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platform](https://img.shields.io/badge/platform-DSH%20Web%20Bundle-orange)
@@ -22,6 +22,7 @@
 - [Quick start](#quick-start)
 - [Project structure](#project-structure)
 - [Jump-back & follow-tail guard: optimization history](#jump-back--follow-tail-guard-optimization-history)
+- [Rendering & labels: optimization history](#rendering--labels-optimization-history)
 - [Data & privacy](#data--privacy)
 - [Diagnostics & troubleshooting](#diagnostics--troubleshooting)
 - [Development commands](#development-commands)
@@ -70,7 +71,7 @@ This repository is a local DSH Cordis bundle with zero npm dependencies. Key
 ```json
 {
   "name": "@local/dsh-redmark",
-  "version": "4.0.9",
+  "version": "4.4.0",
   "type": "module",
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
@@ -227,6 +228,73 @@ reveal align ok=true turn=63 before=... after=...            <- correct jump ali
 See [docs/architecture.md](docs/architecture.md) for the full mechanism and
 criteria.
 
+## Rendering & labels: optimization history
+
+The card face and the all-sessions page went through their own rounds. Each one
+started from a screenshot the card got wrong, not from a guess — the same
+evidence-first loop as the jump work above.
+
+**Round 1 — the note was unreadable (4.1.0).** The row editor reused
+`.dsh-bm-edit-input`, which had been styled for a one-line field: transparent
+background, `border: none`, secondary label colour, 12 px. A multi-line note
+therefore looked like a disabled paragraph.
+
+- Replaced it with a real field: 12.5 px at 19 px line height, a visible field
+  fill, `field-sizing: content` where the engine supports it, and a
+  `scrollHeight` fallback capped at `min(45vh, 320px)`. No drag handle.
+- Enter now inserts a newline and `Cmd/Ctrl+Enter` saves — the opposite of the
+  earlier inline editor, because a note is prose, not a title.
+- `MAX_NOTE` 2000 → 8000 on both halves, with a test asserting the two constants
+  cannot drift apart.
+- Removed `BookmarkView`, an editor that no slot referenced, rather than porting
+  its quirks forward.
+
+**Round 2 — the card grew a stack of sub-panels (4.2.0 → 4.2.1).** The first
+structural renderer wrapped every code block and every ASCII diagram in its own
+bordered panel with a per-block wrap/scroll toggle. Beside the reference design it
+read as a control panel bolted onto a bookmark.
+
+- Flattened to one surface: blocks render inline with no sub-border and no
+  per-block control; only one **Show more / Show less** remains per card.
+- Code wraps with the surrounding text. Diagrams are the single exception — they
+  keep `white-space: pre` and scroll sideways, because folding box art to pane
+  width shreds it.
+- Fixed two defects found on the way: a `<blockquote>` reused the class that draws
+  the outer quote's yellow rule (double rule), and a note was wrapped in a
+  `<span>` carrying `overflow-wrap: anywhere`, which broke words mid-character.
+- `Range.toString()` splits a diagram into a paragraph per blank line, so
+  `parseBlocks` now absorbs a diagram's continuation sections into one block.
+
+**Round 3 — a heading and its list arrived as one paragraph (4.3.0).** Measured
+with headless Chrome: `Range.toString()` puts exactly one `\n` at a block
+boundary, and a list marker lives in the element's semantics, not in any text
+node. The capture layer, not the renderer, was at fault.
+
+- `selectionRichText(range)` walks `range.cloneContents()` and rebuilds the
+  element tree as Markdown — headings, nested lists with `start`, block quotes,
+  pipe tables, fences — into a display-only `rich` field beside the flat quote.
+- `quote` and the saved offsets stay the jump anchor; a truncated fence is closed
+  so it cannot swallow the rest of the card; a passage that parses to plain text
+  stays plain.
+
+**Round 4 — every conversation was a session id (4.4.0).** Group headers showed
+`session-2518`, because the title was being read from the per-session snapshot,
+which carries transcript state only and never had one.
+
+- Read the sessions list snapshot instead, and resolve the name as: shell title →
+  working-directory basename → first-prompt preview → stored `sessionTitle` →
+  short id. The id is the heading only when no name exists at all, so two untitled
+  conversations stay distinguishable; otherwise it demotes to a quiet label.
+- Bookmarks carry `sessionTitle` and `projectPath`, refreshed on every save (a
+  conversation often gets its name a turn or two after its first bookmark).
+- Group header became two lines — name above `project · time window` — and search
+  covers the conversation name and the project as well as notes and quotes.
+- Rows that predate the fields are backfilled once on load, writing only what is
+  missing so the write cannot retrigger its own effect.
+
+See [CHANGELOG.md](CHANGELOG.md) for the per-version record and
+[docs/architecture.md](docs/architecture.md) for the mechanisms.
+
 ## Data & privacy
 
 | Data | Location | Nature |
@@ -281,8 +349,8 @@ $proj = "C:\Users\EDY\Documents\deepseek-harness\default-workspace\dsh-redmark"
 Expected output:
 
 ```
-Bundle check OK: @local/dsh-redmark@4.0.9
-# 8 tests passed
+Bundle check OK: @local/dsh-redmark@4.4.0
+# 17 tests passed
 ```
 
 > `--experimental-test-isolation=none` is only needed inside the DSH sandbox,

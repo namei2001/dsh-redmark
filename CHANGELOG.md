@@ -5,6 +5,31 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## How this project was built
+
+Each release below closes one reported problem, and the entry describes the
+mechanism that turned out to be responsible rather than announcing an
+"improvement". That shape is deliberate: a bookmark extension's hard part is not
+the list, it is landing the reader back on the exact paragraph in a conversation
+that may hold hundreds of thousands of lines. Several jump mechanisms were
+replaced after a measurement disproved the one before it, and the dead ends are
+kept in the record so they are not re-attempted.
+
+The arcs, in order:
+
+| Arc | Rounds | What kept going wrong |
+| --- | --- | --- |
+| Landing on the tail, not on the wrong turn | 1.0 – 3.0 | the view slid back to the previous message; a jump flickered and never landed; a jump that worked once failed the next time |
+| Making the jump land on the passage, in huge sessions | 4.0.2 – 4.0.9 | the jump stopped on a different paragraph; a fix made it worse than before; reaching one bookmark took ten clicks |
+| Making a captured passage readable | 4.1.0 – 4.3.0 | the note was clipped; the card was split into framed sub-blocks and then squeezed into one paragraph |
+| Saying which conversation and repository a bookmark belongs to | 4.4.0 | the group header was only a session id |
+
+The root cause of the fourth arc is worth stating plainly, because it is the kind
+of thing that only surfaces when a report is taken at face value: the title was
+read from the per-session snapshot, which carries transcript state and never had a
+title, so every group header fell back to an id. No amount of rendering work would
+have fixed it.
+
 ## [4.4.0] - 2026-12-04
 
 ### Added
