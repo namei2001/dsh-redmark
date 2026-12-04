@@ -67,6 +67,11 @@ window.__ModuleLoader__.load({
        fenced block in half and left the closing ``` behind, which then rendered
        as a stray line. Kept in step with `QUOTE` in index.js. */
     const MAX_QUOTE = 3000
+    /* A working-directory path, stored so the all-sessions page can say which
+       repository a conversation belongs to. 260 is the Windows path budget; the
+       value is only ever a label, so a longer one is clipped rather than
+       rejected. Kept in step with `PROJECT` in index.js. */
+    const PROJECT_PATH_MAX = 260
 
     /* ------------------------------------------------------------------ */
     /* locale                                                             */
@@ -100,7 +105,7 @@ window.__ModuleLoader__.load({
         'tail.cancel': '取消',
         'tail.remove': '删除书签',
         'page.title': '全部书签',
-        'page.search': '搜索内容、备注或会话…',
+        'page.search': '搜索内容、备注、会话或项目…',
         'page.sortRecent': '最近添加',
         'page.sortTurn': '按轮次',
         'page.sortSession': '按会话',
@@ -160,7 +165,7 @@ window.__ModuleLoader__.load({
         'tail.cancel': 'Cancel',
         'tail.remove': 'Delete bookmark',
         'page.title': 'All bookmarks',
-        'page.search': 'Search text, notes or sessions…',
+        'page.search': 'Search text, notes, conversations or projects…',
         'page.sortRecent': 'Recently added',
         'page.sortTurn': 'By turn',
         'page.sortSession': 'By session',
@@ -310,7 +315,12 @@ window.__ModuleLoader__.load({
           /* The transcript's block structure, captured as Markdown. Optional:
              bookmarks saved before it existed simply render their `quote`. */
           rich: typeof raw.rich === 'string' ? raw.rich.slice(0, MAX_RICH) : undefined,
+          /* Which conversation and which repository the bookmark came from.
+             Both are display-only labels: the jump still resolves through
+             `turn`/`nodeKey`. `sessionTitle` is a snapshot taken when the row was
+             written, `projectPath` the working directory at that moment. */
           sessionTitle: typeof raw.sessionTitle === 'string' ? raw.sessionTitle.slice(0, 120) : undefined,
+          projectPath: typeof raw.projectPath === 'string' ? raw.projectPath.slice(0, PROJECT_PATH_MAX) : undefined,
         })
         if (out.length >= MAX_LIST) {
           /* The comment above promises the mirror never truncates silently; the
@@ -1932,6 +1942,20 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /* When a group of bookmarks was collected, for the group header. Same day
+       collapses to one date plus the two clock times; otherwise both dates are
+       spelled out. An unparseable or missing stamp yields nothing rather than a
+       half-rendered dash. */
+    function timeSpanLabel(firstIso, lastIso) {
+      const first = fmtTime(firstIso)
+      const last = fmtTime(lastIso)
+      if (!first && !last) return ''
+      if (!first || !last || first === last) return first || last
+      const dayOf = (text) => text.slice(0, 5)
+      if (dayOf(first) === dayOf(last)) return dayOf(first) + ' ' + first.slice(6) + '\u2013' + last.slice(6)
+      return first + ' \u2013 ' + last
+    }
+
     /* ------------------------------------------------------------------ */
     /* text-range bookmarks (selection capture + CSS Custom Highlight)     */
     /* ------------------------------------------------------------------ */
@@ -2810,7 +2834,8 @@ window.__ModuleLoader__.load({
           prefix: full.slice(Math.max(0, offs.start - 32), offs.start),
           suffix: full.slice(offs.end, offs.end + 32),
           note: '',
-          sessionTitle: currentSessionTitle() || resolveSessionTitle(sid),
+          sessionTitle: resolveSessionTitle(sid) || currentSessionTitle(),
+          projectPath: resolveSessionProject(sid),
           createdAt: new Date().toISOString(),
         },
       }
@@ -3164,8 +3189,17 @@ const ICON_PATHS = {
 
       const save = () => {
         const text = clipNote(note.trim())
+        /* Refresh the labels on every save, not just the first: a conversation
+           often gets its title a turn or two after it was bookmarked, and a row
+           saved before that would otherwise keep the placeholder forever. */
+        const title = resolveSessionTitle(sessionId) || currentSessionTitle()
+        const project = resolveSessionProject(sessionId)
         if (existing) {
-          updateBookmark(sessionId, existing.id, { note: text })
+          updateBookmark(sessionId, existing.id, {
+            note: text,
+            ...(title ? { sessionTitle: title } : {}),
+            ...(project ? { projectPath: project } : {}),
+          })
         } else {
           addBookmark(sessionId, {
             id: newId(),
@@ -3173,6 +3207,8 @@ const ICON_PATHS = {
             turn: turnNo,
             seq: Number.isSafeInteger(seq) ? seq : undefined,
             note: text,
+            ...(title ? { sessionTitle: title } : {}),
+            ...(project ? { projectPath: project } : {}),
             createdAt: new Date().toISOString(),
           })
         }
@@ -3812,13 +3848,23 @@ const ICON_PATHS = {
       return turnLabel(bm.turn)
     }
 
-    /* Session titles for the all-sessions page. Resolved once per session and
-     * cached; a session the shell cannot describe falls back to its id. */
-    const titleCache = new Map()
+    /* Session metadata for the all-sessions page.
+     *
+     * A conversation's title and working directory live on the sessions list
+     * snapshot, not on the per-session snapshot: `session.getSnapshot()` carries
+     * transcript state only, which is why group headers used to fall back to the
+     * session id. `byId[id].displayTitle` has already been reduced by the shell
+     * to title -> working-directory basename -> id, so an id there means the
+     * shell has nothing either and the group is allowed to say so. */
+    function sessionsService() {
+      try {
+        return appCtx ? (appCtx.sessions || (appCtx.get && appCtx.get('sessions'))) : null
+      } catch { return null }
+    }
 
     function sessionSnapshot(sessionId) {
       try {
-        const sessions = appCtx && (appCtx.sessions || (appCtx.get && appCtx.get('sessions')))
+        const sessions = sessionsService()
         const binding = sessions && typeof sessions.binding === 'function' ? sessions.binding(sessionId) : null
         return binding && binding.session && typeof binding.session.getSnapshot === 'function'
           ? binding.session.getSnapshot()
@@ -3826,18 +3872,109 @@ const ICON_PATHS = {
       } catch { return null }
     }
 
-    function resolveSessionTitle(sessionId) {
-      if (titleCache.has(sessionId)) return titleCache.get(sessionId)
-      let title = ''
+    /* One row of the sessions list, or null when the shell does not list that
+       session (removed, or a bookmark carried over from another profile). */
+    function sessionRow(sessionId) {
       try {
-        const snap = sessionSnapshot(sessionId)
-        if (snap) title = String(snap.title || snap.name || snap.displayTitle || '')
+        const sessions = sessionsService()
+        const list = sessions && sessions.list && typeof sessions.list.getSnapshot === 'function'
+          ? sessions.list.getSnapshot()
+          : null
+        const byId = list && list.byId
+        const row = byId ? byId[sessionId] : null
+        return row && typeof row === 'object' ? row : null
+      } catch { return null }
+    }
+
+    function projectionValue(sessionId, key) {
+      const row = sessionRow(sessionId)
+      const values = row && row.projectionValues
+      return values && typeof values === 'object' ? values[key] : undefined
+    }
+
+    function cleanLabel(text, max) {
+      const line = String(text === undefined || text === null ? '' : text).replace(/\s+/g, ' ').trim()
+      return line.length > max ? line.slice(0, max) : line
+    }
+
+    /* Title shown for a conversation: the shell's own title, else the preview of
+       its first prompt (the shell derives its own fallback title the same way),
+       else ''. An empty result means "nothing readable exists" and the caller
+       decides what to show instead. */
+    function resolveSessionTitle(sessionId) {
+      if (!sessionId) return ''
+      try {
+        const row = sessionRow(sessionId)
+        if (row) {
+          const display = cleanLabel(row.displayTitle, 120)
+          if (display && display !== String(row.id || '')) return display
+          const explicit = cleanLabel(row.title, 120)
+          if (explicit) return explicit
+          const projected = cleanLabel(projectionValue(sessionId, 'title'), 120)
+          if (projected) return projected
+          const outline = projectionValue(sessionId, 'turnOutline')
+          const first = Array.isArray(outline) && outline.length > 0 ? outline[0] : null
+          const prompt = first ? cleanLabel(first.prompt, 120) : ''
+          if (prompt) return prompt
+        }
       } catch { /* fall back to the id */ }
-      /* Only a real title is cached: caching '' pinned the id fallback forever,
-         even after the shell learned the title (a brand-new session has none at
-         first render). */
-      if (title) titleCache.set(sessionId, title)
-      return title
+      return ''
+    }
+
+    /* Directory the conversation belongs to, as the shell recorded it. */
+    function resolveSessionProject(sessionId) {
+      if (!sessionId) return ''
+      try {
+        const row = sessionRow(sessionId)
+        const cwd = row ? cleanLabel(row.cwd, PROJECT_PATH_MAX) : ''
+        if (cwd) return cwd
+        return cleanLabel(projectionValue(sessionId, 'workingDirectory'), PROJECT_PATH_MAX)
+      } catch { return '' }
+    }
+
+    /* Last path segment: what a person calls the project. */
+    function projectLabel(path) {
+      const full = String(path || '')
+      if (!full) return ''
+      const trimmed = full.replace(/[\\/]+$/, '')
+      const cut = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'))
+      return cut >= 0 ? trimmed.slice(cut + 1) : trimmed
+    }
+
+    /* Short session id, for the case where nothing readable exists at all. */
+    function shortSessionId(sessionId) {
+      const id = String(sessionId || '')
+      return id.length > 14 ? id.slice(0, 14) : id
+    }
+
+    /* One-line conversation label for a row. Live title first, then the title
+       stored with the row; only when neither exists does the id show, and then
+       in the same shortened form the group header uses. */
+    function sessionLabelOf(bm) {
+      if (!bm) return ''
+      return resolveSessionTitle(bm.sessionId) || bm.sessionTitle || shortSessionId(bm.sessionId)
+    }
+
+    /* Projection values arrive with the sessions list; a session the page has
+       never opened may still be missing them. Ask once per session instead of on
+       every render, so opening the page cannot fan out into repeated requests. */
+    const projectionAsked = new Set()
+
+    function ensureSessionMetadata(sessionIds) {
+      const sessions = sessionsService()
+      if (!sessions || typeof sessions.refreshProjections !== 'function') return
+      for (const sessionId of sessionIds || []) {
+        if (!sessionId || projectionAsked.has(sessionId)) continue
+        const row = sessionRow(sessionId)
+        if (!row) continue
+        const hasCwd = Boolean(row.cwd) || Boolean(cleanLabel(projectionValue(sessionId, 'workingDirectory'), 8))
+        if (resolveSessionTitle(sessionId) && hasCwd) continue
+        projectionAsked.add(sessionId)
+        try {
+          const pending = sessions.refreshProjections(sessionId)
+          if (pending && typeof pending.catch === 'function') pending.catch(() => { })
+        } catch { /* the row simply keeps its weaker label */ }
+      }
     }
 
     function useStoreTick() {
@@ -4570,7 +4707,7 @@ const ICON_PATHS = {
             h('div', { className: 'dsh-bm-meta' },
               h('span', { className: 'dsh-bm-turn' }, label),
               showSession
-                ? h('span', { className: 'dsh-bm-session' }, bm.sessionTitle || resolveSessionTitle(bm.sessionId))
+                ? h('span', { className: 'dsh-bm-session' }, sessionLabelOf(bm))
                 : null,
               h('span', { className: 'dsh-bm-time' }, fmtTime(bm.createdAt)),
             ),
@@ -4662,7 +4799,7 @@ const ICON_PATHS = {
           h('div', { className: 'dsh-bm-meta' },
             h('span', { className: 'dsh-bm-turn' }, label),
             showSession
-              ? h('span', { className: 'dsh-bm-session' }, bm.sessionTitle || resolveSessionTitle(bm.sessionId))
+              ? h('span', { className: 'dsh-bm-session' }, sessionLabelOf(bm))
               : null,
             h('span', { className: 'dsh-bm-time' }, fmtTime(bm.createdAt)),
           ),
@@ -4717,8 +4854,18 @@ const ICON_PATHS = {
         if (needle) {
           out = out.filter((bm) => {
             /* `sessionTitle` is empty on old rows and the placeholder promises
-               the session name is searchable, so fall back to the resolved one. */
-            const hay = [bm.note, bm.quote, bm.sessionTitle || resolveSessionTitle(bm.sessionId), String(bm.turn)]
+               the conversation name is searchable, so fall back to the resolved
+               one -- and offer the project too, since two repositories can hold
+               similarly named conversations. */
+            const projectPath = bm.projectPath || resolveSessionProject(bm.sessionId)
+            const hay = [
+              bm.note,
+              bm.quote,
+              bm.sessionTitle || resolveSessionTitle(bm.sessionId),
+              projectPath,
+              projectLabel(projectPath),
+              String(bm.turn),
+            ]
               .filter(Boolean).join(' ').toLowerCase()
             return hay.indexOf(needle) >= 0
           })
@@ -4726,8 +4873,8 @@ const ICON_PATHS = {
         if (sort === 'turn') return out.slice().sort((a, b) => a.turn - b.turn)
         if (sort === 'session') {
           return out.slice().sort((a, b) => {
-            const ka = String(a.sessionTitle || a.sessionId)
-            const kb = String(b.sessionTitle || b.sessionId)
+            const ka = String(resolveSessionTitle(a.sessionId) || a.sessionTitle || a.sessionId)
+            const kb = String(resolveSessionTitle(b.sessionId) || b.sessionTitle || b.sessionId)
             return ka.localeCompare(kb) || a.turn - b.turn
           })
         }
@@ -4738,12 +4885,69 @@ const ICON_PATHS = {
         const map = new Map()
         for (const bm of rows) {
           let g = map.get(bm.sessionId)
-          if (!g) { g = { sessionId: bm.sessionId, title: '', items: [] }; map.set(bm.sessionId, g) }
-          if (!g.title && bm.sessionTitle) g.title = bm.sessionTitle
+          if (!g) {
+            g = {
+              sessionId: bm.sessionId,
+              snapshotTitle: '',
+              projectPath: '',
+              items: [],
+              first: bm.createdAt || '',
+              last: bm.createdAt || '',
+            }
+            map.set(bm.sessionId, g)
+          }
+          if (!g.snapshotTitle && bm.sessionTitle) g.snapshotTitle = bm.sessionTitle
+          if (!g.projectPath && bm.projectPath) g.projectPath = bm.projectPath
+          if (bm.createdAt) {
+            if (!g.first || bm.createdAt < g.first) g.first = bm.createdAt
+            if (!g.last || bm.createdAt > g.last) g.last = bm.createdAt
+          }
           g.items.push(bm)
         }
-        return Array.from(map.values())
+        const out = Array.from(map.values())
+        for (const g of out) {
+          /* A live title outranks the stored snapshot, so renaming a
+             conversation shows up here without rewriting every row. */
+          g.title = resolveSessionTitle(g.sessionId) || g.snapshotTitle
+          g.projectPath = g.projectPath || resolveSessionProject(g.sessionId)
+          g.project = projectLabel(g.projectPath)
+          /* The id is only a stand-in for a name; once a name exists it drops
+             back to a quiet secondary label. When no name exists it IS the
+             heading, so two untitled conversations stay distinguishable. */
+          g.heading = g.title || shortSessionId(g.sessionId)
+          g.idLabel = g.title ? shortSessionId(g.sessionId) : ''
+          g.span = timeSpanLabel(g.first, g.last)
+        }
+        return out
       }, [rows])
+
+      /* Backfill: rows written before titles were captured, or written while the
+         shell had no title yet, pick their labels up once the sessions list can
+         describe the conversation. It only writes when a field is missing AND a
+         value was found, so the effect settles instead of re-triggering itself
+         through the write notification. */
+      useEffect(() => {
+        const missing = new Map()
+        for (const bm of all) {
+          if (bm.sessionTitle && bm.projectPath) continue
+          const items = missing.get(bm.sessionId) || []
+          items.push(bm)
+          missing.set(bm.sessionId, items)
+        }
+        if (missing.size === 0) return
+        ensureSessionMetadata(Array.from(missing.keys()))
+        for (const [sessionId, items] of missing) {
+          const title = resolveSessionTitle(sessionId)
+          const project = resolveSessionProject(sessionId)
+          if (!title && !project) continue
+          for (const bm of items) {
+            const patch = {}
+            if (!bm.sessionTitle && title) patch.sessionTitle = title
+            if (!bm.projectPath && project) patch.projectPath = project
+            if (Object.keys(patch).length > 0) updateBookmark(sessionId, bm.id, patch)
+          }
+        }
+      }, [all])
 
       const open = (bm) => openSessionAndJump(bm.sessionId, bm.turn, bm.seq, bm)
       const drop = (bm) => { removeBookmark(bm.sessionId, bm.id); paintHighlights(bm.sessionId) }
@@ -4790,7 +4994,21 @@ const ICON_PATHS = {
             : h('div', { className: 'dsh-bm-page-list' },
                 groups.map((g) => h('div', { key: g.sessionId, className: 'dsh-bm-group' },
                 h('div', { className: 'dsh-bm-group-head' },
-                  h('span', { className: 'dsh-bm-group-title' }, g.title || resolveSessionTitle(g.sessionId) || String(g.sessionId).slice(0, 12)),
+                  h('div', { className: 'dsh-bm-group-lead' },
+                    h('span', { className: 'dsh-bm-group-title' },
+                      g.heading,
+                      g.idLabel ? h('span', { className: 'dsh-bm-group-id', title: g.sessionId }, g.idLabel) : null,
+                    ),
+                    h('div', { className: 'dsh-bm-group-meta' },
+                      g.project
+                        ? h('span', {
+                            className: 'dsh-bm-group-project',
+                            title: g.projectPath || g.project,
+                          }, g.project)
+                        : null,
+                      g.span ? h('span', { className: 'dsh-bm-group-span', title: g.span }, g.span) : null,
+                    ),
+                  ),
                   h('span', { className: 'dsh-bm-count' }, tt('page.count').replace('{n}', String(g.items.length))),
                 ),
                 h('ul', { className: 'dsh-bm-list' },
@@ -5161,8 +5379,19 @@ body[data-ds-dark-theme] .dsh-bm-pop{background-color:rgba(46,49,58,.5);backgrou
 .dsh-bm-empty{padding:48px 16px;text-align:center;color:var(--dsw-alias-label-secondary,#86868b);font-size:12.5px;line-height:1.6}
 .dsh-bm-empty p{margin:0}
 .dsh-bm-group{border-radius:10px;border:1px solid var(--bm-hairline-soft,rgba(128,128,128,.15));background:var(--bm-surface-sunken,rgba(128,128,128,.03));overflow:hidden}
-.dsh-bm-group-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;cursor:pointer}
-.dsh-bm-group-title{font-size:13.5px;font-weight:500;color:var(--dsw-alias-label-primary,#f5f6f7);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
+.dsh-bm-group-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:10px 14px;cursor:pointer}
+/* Title and its context stack vertically: a wide title takes the row, the
+ * project and the collection window sit under it where they cannot compete
+ * with it for width. */
+.dsh-bm-group-lead{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
+.dsh-bm-group-title{display:flex;align-items:baseline;gap:6px;min-width:0;font-size:13.5px;font-weight:500;color:var(--dsw-alias-label-primary,#f5f6f7)}
+.dsh-bm-group-title > :first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+/* The raw id only appears next to a real name, and stays out of the way. */
+.dsh-bm-group-id{flex:0 0 auto;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10.5px;font-weight:400;color:var(--dsw-alias-label-tertiary,#6e6e73);font-variant-numeric:tabular-nums}
+.dsh-bm-group-meta{display:flex;align-items:baseline;gap:6px;min-width:0;font-size:11px;line-height:15px;color:var(--dsw-alias-label-secondary,#86868b)}
+.dsh-bm-group-project{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-bm-group-span{flex:0 0 auto;color:var(--dsw-alias-label-tertiary,#6e6e73);font-variant-numeric:tabular-nums}
+.dsh-bm-group-meta > .dsh-bm-group-project + .dsh-bm-group-span::before{content:"·";margin-right:6px;color:var(--dsw-alias-label-tertiary,#6e6e73)}
 .dsh-bm-session{font-size:11px;color:var(--dsw-alias-label-secondary,#86868b);max-width:38%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsh-bm-group .dsh-bm-list{list-style:none;margin:0;padding:6px 14px 14px;display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.1))}
 

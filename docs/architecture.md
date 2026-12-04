@@ -63,7 +63,7 @@ inject = ['slots','locale','layout','uiWorkspace','sidebarRightTabs','sidebarRig
   `flushMirror` on a 15 s interval.
 - Bookmark kinds: `text` and `turn`. A record carries `{id, turn, seq, note,
   createdAt, kind, nodeKey, quote(≤MAX_QUOTE), rich(≤MAX_RICH), start, end,
-  prefix(≤40), suffix(≤40), sessionTitle(≤120)}`.
+  prefix(≤40), suffix(≤40), sessionTitle(≤120), projectPath(≤260)}`.
 - `rich` is the structural copy of a picked passage, written as Markdown by
   `selectionRichText(range)` from `range.cloneContents()`: headings, bullet and
   ordered lists, block quotes, pipe tables, fences and inline emphasis are
@@ -72,6 +72,21 @@ inject = ['slots','locale','layout','uiWorkspace','sidebarRightTabs','sidebarRig
   not be re-parsed into the shape the reader selected. `quote` remains the anchor
   the jump resolves against; `rich` is display-only, optional on older records,
   and `passageText(bm)` falls back to `quote` whenever it is missing or empty.
+- `sessionTitle` and `projectPath` are display-only labels for the all-sessions
+  page. They come from the **sessions list** snapshot
+  (`sessions.list.getSnapshot().byId[id]`), which is where the shell publishes a
+  conversation's title, its `cwd` and its loaded projection values; the
+  per-session snapshot (`sessions.binding(id).session.getSnapshot()`) carries
+  transcript state only and never had a title. Resolution order is the shell's
+  `displayTitle`, then an explicit `title`, then the `title` projection, then the
+  preview of the first prompt from the `turnOutline` projection, then the value
+  stored on the row, and only then a shortened session id. The project comes from
+  `cwd`, falling back to the `workingDirectory` projection.
+- Loading the page backfills both fields for rows that lack them, writing only the
+  missing ones so the write notification cannot retrigger the effect. A
+  conversation whose projections have not arrived gets one
+  `refreshProjections(sessionId)` call per session, deduplicated by
+  `projectionAsked`; a failure leaves the weaker label in place.
 
 ### Slots
 

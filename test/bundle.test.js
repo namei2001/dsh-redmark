@@ -226,6 +226,57 @@ test('a bookmark without structure degrades to its plain quote', () => {
   assert.match(client, /rich: typeof raw\.rich === 'string' \? raw\.rich\.slice\(0, MAX_RICH\) : undefined/)
 })
 
+test('a bookmark records which conversation and repository it came from', () => {
+  const client = read('client.js')
+
+  // The title lives on the sessions LIST snapshot. The per-session snapshot
+  // carries transcript state only, so reading it is what produced group
+  // headers made of session ids.
+  assert.match(client, /function sessionRow\(sessionId\)/)
+  assert.match(client, /sessions\.list\.getSnapshot\(\)/)
+  assert.match(client, /displayTitle/)
+  assert.match(client, /projectionValues/)
+  // Title order: live title, stored snapshot, then the short id.
+  assert.match(client, /function sessionLabelOf\(bm\)/)
+  assert.match(client, /return resolveSessionTitle\(bm\.sessionId\) \|\| bm\.sessionTitle \|\| shortSessionId\(bm\.sessionId\)/)
+  // The group header prefers the live title over the stored one.
+  assert.match(client, /g\.title = resolveSessionTitle\(g\.sessionId\) \|\| g\.snapshotTitle/)
+  // With no name at all the short id becomes the heading itself, so two untitled
+  // conversations stay distinguishable; only a named group demotes it to a label.
+  assert.match(client, /g\.heading = g\.title \|\| shortSessionId\(g\.sessionId\)/)
+  assert.match(client, /g\.idLabel = g\.title \? shortSessionId\(g\.sessionId\) : ''/)
+  assert.match(client, /g\.heading,/)
+  assert.doesNotMatch(client, /page\.untitled/)
+
+  // Both write paths stamp the labels: the selection picker and the turn popover.
+  assert.match(client, /sessionTitle: resolveSessionTitle\(sid\) \|\| currentSessionTitle\(\)/)
+  assert.match(client, /projectPath: resolveSessionProject\(sid\)/)
+  const turnSave = /const title = resolveSessionTitle\(sessionId\) \|\| currentSessionTitle\(\)/
+  assert.match(client, turnSave)
+
+  // The project is a path with a short label beside it, and both are searchable.
+  assert.match(client, /function projectLabel\(path\)/)
+  assert.match(client, /function resolveSessionProject\(sessionId\)/)
+  assert.match(client, /function timeSpanLabel\(firstIso, lastIso\)/)
+  assert.match(client, /projectLabel\(projectPath\)/)
+
+  // Projection values for an unopened session are requested once per session,
+  // not on every render.
+  assert.match(client, /const projectionAsked = new Set\(\)/)
+  assert.match(client, /function ensureSessionMetadata\(sessionIds\)/)
+  assert.match(client, /refreshProjections/)
+
+  // Backfill reuses the same resolver and only writes when something is missing.
+  assert.match(client, /const missing = new Map\(\)/)
+  assert.match(client, /if \(!bm\.sessionTitle && title\) patch\.sessionTitle = title/)
+
+  // The host half mirrors the path, and both caps agree.
+  const host = read('index.js')
+  assert.match(host, /const PROJECT = 260/)
+  assert.match(host, /projectPath: clipText\(raw\.projectPath, PROJECT\)/)
+  assert.match(client, /const PROJECT_PATH_MAX = 260/)
+})
+
 test('legacy localStorage keys and mirror files are adopted, not dropped', () => {
   const client = read('client.js')
   assert.match(client, /LEGACY_STORE_PREFIX = 'dsh\.session-bookmarks\.'/)

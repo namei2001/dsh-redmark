@@ -5,6 +5,43 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.4.0] - 2026-12-04
+
+### Added
+- Bookmarks record `sessionTitle` and `projectPath`. A turn bookmark now stamps
+  both when it is saved, and the selection picker refreshes them on every save
+  (a conversation often gets its name a turn or two after the first bookmark, and
+  a row written before that kept the placeholder forever).
+- The all-sessions page shows, for each conversation: its real title, its project
+  (last path segment, full path as the tooltip) and the window its bookmarks were
+  collected in — one date plus both clock times when they share a day, two dates
+  otherwise.
+- The search box now matches the conversation name and the project as well as the
+  note, the quote and the turn number.
+
+### Changed
+- `resolveSessionTitle` reads the sessions list snapshot instead of the
+  per-session snapshot. `session.getSnapshot()` carries transcript state only and
+  never had a title, which is why group headers degraded to session ids.
+- Title resolution order: the shell's title, its working-directory basename, the
+  preview of the conversation's first prompt, then the stored `sessionTitle`, and
+  only then the short id — which now renders as a quiet secondary label rather
+  than the group heading.
+- The group header stacks the title above its project and time window, so a long
+  title no longer fights the project name for width.
+
+### Fixed
+- Group headings and the per-row session label could keep showing `session-xxxx`
+  even after the shell had learned the conversation's name.
+
+### Compatibility
+- `sessionTitle` and `projectPath` are display-only. Old rows simply have no
+  `projectPath`; loading the page backfills both from the live sessions list once,
+  writing only fields that are missing, so the effect settles instead of
+  re-triggering through its own write notification.
+- Projection values for a conversation the page has not opened are requested at
+  most once per session. Failure leaves the weaker label in place.
+
 ## [4.3.0] - 2026-12-03
 
 ### Added

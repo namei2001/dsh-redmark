@@ -66,6 +66,25 @@ Bookmarks saved before `rich` existed keep working: they render their flat quote
 - Clicking a card jumps to the bookmark, but not while you have text selected in
   it, and not when you click a link, a table or a diagram to scroll it.
 
+## Reading the all-sessions page
+
+Every conversation group is labelled with what it actually is:
+
+- The conversation's own title. If the shell has not named it, the label falls
+  back to the preview of its first prompt, then to the title stored with the
+  bookmarks, and only then to a shortened session id (`session-2518f3a1`) shown as
+  a quiet secondary label beside the name.
+- The project the conversation belongs to — the last segment of its working
+  directory, with the full path as the tooltip — and the window its bookmarks were
+  collected in (one date plus both clock times when they share a day).
+- The search box matches the conversation name and the project as well as notes,
+  quotes and turn numbers, so `dsh-redmark` finds every bookmark taken in that
+  repository.
+
+Bookmarks saved before these labels existed are backfilled the first time the page
+opens. They pick up whatever the sessions list can tell, and keep working with the
+session id if it can tell nothing.
+
 ## Jump back
 
 Click a bookmark to jump to its turn. The engine:

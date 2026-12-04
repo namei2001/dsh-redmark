@@ -45,6 +45,10 @@ const QUOTE = 3000
 /* Mirrors `MAX_RICH` in client.js: the structural copy of a passage. Purely for
  * display, so it is capped like the passage it describes. */
 const RICH = 3000
+/* Mirrors `PROJECT_PATH_MAX` in client.js: the working directory recorded with
+ * a bookmark, used as a label on the all-sessions page. 260 is the Windows path
+ * budget; a longer value is clipped, never rejected. */
+const PROJECT = 260
 /* Refuse to let a forged session id grow the file without bound. */
 const MAX_DB_BYTES = 16 * 1024 * 1024
 const SESSION_ID = /^[A-Za-z0-9_.:@-]{1,160}$/
@@ -204,6 +208,10 @@ function sanitize(list) {
          the anchor. */
       rich: clipText(raw.rich, RICH),
       sessionTitle: clipText(raw.sessionTitle, 120),
+      /* Which repository the conversation belonged to, as the browser half saw
+         it. Display only, same as `rich`: a missing or stale value costs a
+         label, never the anchor. */
+      projectPath: clipText(raw.projectPath, PROJECT),
     })
     if (out.length >= MAX_LIST) break
   }
