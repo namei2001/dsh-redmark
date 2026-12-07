@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "description": "dsh-redmark — bookmark turns and text ranges in long DSH conversations and jump back reliably.",
+  "description.zh": "dsh-redmark：在 DSH 长会话中标记回合与文本片段，并可靠跳回。",
+  "description.en": "dsh-redmark: bookmark turns and text ranges in long DSH conversations and jump back reliably.",
   "license": "MIT",
   "author": "namei2001",
   "repository": {

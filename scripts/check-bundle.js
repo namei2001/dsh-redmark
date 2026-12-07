@@ -32,6 +32,12 @@ expect(pkg.name === '@local/dsh-redmark', `unexpected package name: ${pkg.name}`
 expect(pkg.type === 'module', 'package.json must declare "type": "module"')
 expect(pkg.dsh && pkg.dsh.bundle && pkg.dsh.bundle.patch, 'missing dsh.bundle.patch')
 expect(pkg.dsh && pkg.dsh.client && pkg.dsh.client.platform === 'web', 'missing dsh.client.platform=web')
+// Marketplace catalogs read localized descriptions from the manifest. Accept
+// both an object form (description.zh) and literal dotted keys (description.zh).
+const descZh = pkg.description?.zh ?? pkg['description.zh']
+const descEn = pkg.description?.en ?? pkg['description.en']
+expect(typeof descZh === 'string' && descZh.trim().length > 0, 'missing description.zh')
+expect(typeof descEn === 'string' && descEn.trim().length > 0, 'missing description.en')
 
 // Every file the bundle needs at runtime must be listed in package.json files[].
 const runtimeFiles = [
