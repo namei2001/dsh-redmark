@@ -287,6 +287,112 @@ test('legacy localStorage keys and mirror files are adopted, not dropped', () =>
   assert.match(host, /readFile\(LEGACY_FILE/)
 })
 
+test('card actions sit on the metadata row instead of stealing body width', () => {
+  const src = read('client.js')
+  // They used to be a flex sibling of the card body, so they reserved a column
+  // along the card's full height and every passage beneath them was laid out
+  // narrower than the card. They are now overlaid on the head row.
+  assert.match(src, /\.dsh-bm-item > \.dsh-bm-actions\{position:absolute;top:7px;right:11px/)
+  assert.doesNotMatch(src, /\.dsh-bm-item > \.dsh-bm-actions\{align-self:flex-start\}/)
+  // …and that row reserves exactly the gutter the buttons need, so a long
+  // session label ellipses instead of running underneath them.
+  assert.match(src, /\.dsh-bm-line > \.dsh-bm-meta\{padding-right:60px\}/)
+  // The editing card keeps its actions in flow: it needs the width for the
+  // editor, and reserving the gutter there would just shorten the meta row.
+  // Asserted on the bare rule, so the scoped `.dsh-bm-line > .dsh-bm-meta`
+  // selector above is not mistaken for it.
+  assert.doesNotMatch(src, /[;{}\n]\.dsh-bm-meta\{[^}]*padding-right/)
+  assert.match(src, /\.dsh-bm-edit-body \.dsh-bm-actions\{padding:0;justify-content:flex-end\}/)
+  // Positioning needs a positioned card.
+  assert.match(src, /\.dsh-bm-item\{position:relative;display:flex;align-items:stretch/)
+})
+
+test('the highlight keeps its light wash and turns to a fluorescent green in dark mode', () => {
+  const src = read('client.js')
+  // The light rule is the shipped one, unchanged.
+  assert.match(src, /::highlight\(dsh-bm-mark\)\{background-color:rgba\(229,83,75,\.26\);/)
+  // The dark theme is a second literal rule: ::highlight() does not resolve
+  // custom properties, so a themed variable is not an option.
+  const dark = /body\[data-ds-dark-theme\] ::highlight\(dsh-bm-mark\)\{([^}]*)\}/.exec(src)
+  assert.ok(dark, 'the dark highlight rule must exist')
+  const body = dark[1]
+
+  // The dark rule is a green wash plus an underline colour, both literals. It
+  // deliberately does not restate the underline itself, its thickness or its
+  // offset — those come from the light rule above, and repeating them here would
+  // make the two rules drift apart.
+  assert.match(body, /background-color:rgba\(74,222,128,\.38\)/)
+  assert.match(body, /text-decoration-color:rgba\(134,239,172,\.92\)/)
+  // The glyphs keep the body colour: the wash carries the mark, so recolouring
+  // the label would only cost legibility.
+  assert.match(body, /color:inherit/)
+  assert.doesNotMatch(body, /var\(/, 'the dark rule must stay literal')
+
+  const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16))
+  const relLum = (srgb) => srgb.reduce((sum, c, i) => {
+    const x = c / 255
+    const lin = x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4
+    return sum + lin * [0.2126, 0.7152, 0.0722][i]
+  }, 0)
+  const contrast = (a, b) => {
+    const la = relLum(a)
+    const lb = relLum(b)
+    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
+  }
+  const blend = (fg, alpha, bg) => fg.map((c, i) => Math.round(c * alpha + bg[i] * (1 - alpha)))
+
+  const CARD = [35, 35, 36]
+  const BODY = [245, 246, 247]
+  const fill = hex('#4ade80')
+  const underline = hex('#86efac')
+  const face = blend(fill, 0.38, CARD)
+
+  // The fill stays a translucent film rather than an opaque face. An opaque one
+  // reads as a pasted sticker and stops dead at an inline-code chip's own
+  // background; at .38 the card still shows through. Assert the composited face
+  // stays clear of the card, which is what transparency means here.
+  const faceVsCard = contrast(face, CARD)
+  assert.ok(
+    faceVsCard < 3,
+    `the dark fill must stay a translucent film over the card, got ${faceVsCard.toFixed(2)}:1 ` +
+      `(sampled 2.42:1 in headless Chrome)`,
+  )
+  // It does have to be visible, though: a wash nobody can see is not a mark.
+  assert.ok(
+    faceVsCard > 1.8,
+    `the dark fill must read as a mark, got ${faceVsCard.toFixed(2)}:1 ` +
+      `(sampled 2.42:1 in headless Chrome)`,
+  )
+  // Green, not yellow-green: a fluorescent green keeps blue well above red.
+  assert.ok(
+    fill[1] > fill[0] && fill[2] > fill[0],
+    `the dark fill must be a green rather than a lime, got rgb(${fill.join(',')})`,
+  )
+  // The label keeps the body colour, so the wash alone has to leave it legible.
+  const textOnFace = contrast(BODY, face)
+  assert.ok(
+    textOnFace >= 4.5,
+    `unrecoloured text must stay above 4.5:1 on the wash, got ${textOnFace.toFixed(2)}:1 ` +
+      `(measured 5.90:1 in headless Chrome)`,
+  )
+  // The underline is the only hard edge the wash has, so it must carry weight
+  // against both the face it sits on and the card it is drawn over.
+  const underlineVsFace = contrast(underline, face)
+  assert.ok(
+    underlineVsFace >= 4,
+    `the underline must stand out against the wash, got ${underlineVsFace.toFixed(2)}:1 ` +
+      `(sampled 4.61:1 in headless Chrome)`,
+  )
+  const underlineVsCard = contrast(underline, CARD)
+  assert.ok(
+    underlineVsCard >= 4.5,
+    `the underline must stand out against the card, got ${underlineVsCard.toFixed(2)}:1 ` +
+      `(measured 11.18:1 in headless Chrome)`,
+  )
+})
+
+
+
 test('no real secrets are checked in', () => {
   const env = read('.env.example')
   assert.match(env, /DSH_HOME=/)

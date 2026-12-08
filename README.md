@@ -9,7 +9,7 @@
 [English](README.md) · [中文](README.zh-CN.md)
 
 [![CI](https://github.com/namei2001/dsh-redmark/actions/workflows/ci.yml/badge.svg)](https://github.com/namei2001/dsh-redmark/actions)
-![Version](https://img.shields.io/badge/version-4.4.0-blue)
+![Version](https://img.shields.io/badge/version-4.4.1-blue)
 ![Node](https://img.shields.io/badge/node-%3E%3D18-green)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platform](https://img.shields.io/badge/platform-DSH%20Web%20Bundle-orange)
@@ -71,7 +71,7 @@ This repository is a local DSH Cordis bundle with zero npm dependencies. Key
 ```json
 {
   "name": "@local/dsh-redmark",
-  "version": "4.4.0",
+  "version": "4.4.1",
   "type": "module",
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
@@ -292,6 +292,40 @@ which carries transcript state only and never had one.
 - Rows that predate the fields are backfilled once on load, writing only what is
   missing so the write cannot retrigger its own effect.
 
+**Round 5 — the card spent a column on its own buttons (4.4.1).** Measured in
+headless Chrome: the body's content box was `372px` inside a `468px` card. The
+edit/delete pair had been a flex sibling of `.dsh-bm-line`, so it held ~60px for
+the card's entire height — which only showed up as a symptom, a three-column
+table wrapping its last column.
+
+- Made the card one full-width column and overlaid the buttons on the head row
+  (`position: absolute; top: 7px; right: 11px`). Body content went
+  `372px → 442px` and the passage table stopped wrapping.
+- The gutter is reserved on the head row alone (`.dsh-bm-line > .dsh-bm-meta {
+  padding-right: 60px }`), so a long session label ellipses rather than sliding
+  under the buttons; the editing card keeps its buttons in flow because it needs
+  that width for the note field.
+- The same round fixed the mark in dark mode. The `.26` crimson that serves the
+  light theme composites into a muted brown block over a dark card, and going
+  heavier does not help: an opaque pale face reads as a sticker. The dark rule is a
+  fluorescent green wash plus a paler green underline, with the glyphs left at the
+  body colour: `rgba(74, 222, 128, .38)` fill,
+  `rgba(134, 239, 172, .92)` underline, `color: inherit`. Sampled from the rendered
+  pixels, the wash composites to `(49, 105, 71)` — `2.42:1` against the card, so it
+  tints rather than replaces — the unrecoloured text reads `5.99:1` on it, the
+  underline measures `4.61:1` on the wash and `11.18:1` against the card, and a code
+  chip keeps `1.48:1` against the wash, so it still reads as a chip instead of
+  dissolving into the passage. The light wash is untouched byte for byte
+  (`(248,210,208)`, `11.37:1`), so the themes no longer share a hue.
+- The rule stays literal, because `::highlight()` does not resolve `var()` against
+  the originating element here — a token would paint nothing. Only the underline
+  colour is restated: its style, `1px` thickness and `2px` offset come from the
+  light rule, so the two cannot drift apart. On its own the green wash carries the
+  mark, and `color: inherit` is stated explicitly so the label cannot pick up a
+  light-theme text colour if one is ever added to the shared rule. The fill itself
+  is one declaration from being removed: with `background-color: transparent` the
+  underline still measures `11.18:1` against the card.
+
 See [CHANGELOG.md](CHANGELOG.md) for the per-version record and
 [docs/architecture.md](docs/architecture.md) for the mechanisms.
 
@@ -349,7 +383,7 @@ $proj = "C:\Users\EDY\Documents\deepseek-harness\default-workspace\dsh-redmark"
 Expected output:
 
 ```
-Bundle check OK: @local/dsh-redmark@4.4.0
+Bundle check OK: @local/dsh-redmark@4.4.1
 # 17 tests passed
 ```
 

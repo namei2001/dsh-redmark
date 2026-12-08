@@ -5188,14 +5188,26 @@ body[data-ds-dark-theme]{
 .dsh-bm-list{list-style:none;margin:0;padding:10px 12px 16px;overflow-y:auto;flex:1;min-height:0;display:flex;flex-direction:column;gap:8px}
 
 /* one bookmark = one card */
-.dsh-bm-item{display:flex;align-items:stretch;gap:6px;padding:10px 12px;border-radius:8px;border:1px solid var(--bm-hairline,rgba(128,128,128,.16));background:var(--bm-surface-card,rgba(128,128,128,.04));box-shadow:var(--bm-card-shadow,none);transition:border-color .14s ease,background .14s ease,box-shadow .14s ease}
+.dsh-bm-item{position:relative;display:flex;align-items:stretch;gap:6px;padding:10px 12px;border-radius:8px;border:1px solid var(--bm-hairline,rgba(128,128,128,.16));background:var(--bm-surface-card,rgba(128,128,128,.04));box-shadow:var(--bm-card-shadow,none);transition:border-color .14s ease,background .14s ease,box-shadow .14s ease}
 .dsh-bm-item:hover{border-color:var(--dsw-alias-border-l2,rgba(127,127,127,.34));background:var(--bm-item-hover-bg,rgba(127,127,127,.09));box-shadow:var(--bm-card-shadow-hover,0 2px 10px rgba(0,0,0,.10))}
 .dsh-bm-item.is-editing{border-color:var(--bm-accent);box-shadow:0 0 0 3px rgba(74,125,255,.14)}
 
+/* The card is a single full-width column. Edit and delete live in the metadata
+ * row (the turn chip / time line), not in a second flex column on the right: as a
+ * flex sibling they reserved ~60px along the whole card height, so a passage and
+ * its table were laid out in a narrower box than the card actually had, and the
+ * last column of a "name / size / where" table wrapped or got clipped. Pulling
+ * them into the head row costs nothing below it — everything under the head now
+ * spans the card's full content width. The row is positioned so the buttons can
+ * sit flush at the top-right without taking a flex slot of their own. */
 .dsh-bm-line{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:6px;min-height:0;padding:0;border:0;border-radius:8px;background:transparent;font:inherit;color:inherit;text-align:left;cursor:pointer;outline:none}
 .dsh-bm-line:focus-visible{box-shadow:inset 0 0 0 2px var(--bm-accent)}
 
 .dsh-bm-meta{display:flex;align-items:center;gap:8px;min-width:0}
+/* Only the resting card overlays its buttons on this row, so only that one
+ * reserves the gutter: the editing card keeps its actions in flow and needs the
+ * full width for the editor. 60px = two 26px buttons + their gap. */
+.dsh-bm-line > .dsh-bm-meta{padding-right:60px}
 .dsh-bm-turn{font-size:11px;font-weight:600;line-height:16px;padding:1px 7px;border-radius:999px;color:var(--bm-accent);background:var(--bm-chip-bg,rgba(74,125,255,.12));border:1px solid var(--bm-hairline-soft,rgba(127,127,127,.18));white-space:nowrap;flex:0 0 auto}
 .dsh-bm-time{font-size:11px;color:var(--dsw-alias-label-tertiary,#86868b);font-variant-numeric:tabular-nums;white-space:nowrap;flex:0 0 auto}
 .dsh-bm-note{display:block;font-size:12.5px;line-height:1.55;color:var(--dsw-alias-label-primary,inherit);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
@@ -5268,9 +5280,10 @@ body[data-ds-dark-theme]{
 .dsh-bm-more:focus-visible{outline:none;box-shadow:0 0 0 2px var(--bm-accent)}
 
 .dsh-bm-actions{display:flex;align-items:center;gap:2px;padding:0 8px 0 0;flex:0 0 auto}
-/* A note may wrap over several lines: keep the row controls at the top-right
-   instead of letting the stretched row centre them. */
-.dsh-bm-item > .dsh-bm-actions{align-self:flex-start}
+/* Overlaid on the head row's reserved 60px gutter (see .dsh-bm-meta). It is not
+ * a flex sibling of the card body, so it contributes no width to the passage,
+ * the note or a table below it. */
+.dsh-bm-item > .dsh-bm-actions{position:absolute;top:7px;right:11px;padding:0;z-index:1}
 .dsh-bm-item .dsh-bm-btn{opacity:.45}
 .dsh-bm-item:hover .dsh-bm-btn,.dsh-bm-item:focus-within .dsh-bm-btn,.dsh-bm-item.is-editing .dsh-bm-btn{opacity:1}
 @media (hover:none){.dsh-bm-item .dsh-bm-btn{opacity:.8}}
@@ -5415,7 +5428,26 @@ body[data-ds-dark-theme] .dsh-bm-pop{background-color:rgba(46,49,58,.5);backgrou
 .dsh-bm-selbtn:hover{background:var(--dsw-alias-button-floating-hover,var(--bm-hover-bg,rgba(127,127,127,.16)))}
 
 /* ---- stored text ranges ---- */
+/* The light wash is unchanged. The dark variant is a second literal rule rather
+ * than a themed custom property because highlight pseudo-elements do not resolve
+ * var() here.
+ *
+ * Dark theme marks with a fluorescent green wash, not an opaque face. The crimson
+ * that serves the light theme composites into a muted brown over a near-black
+ * card, and an opaque pale face is not the answer either — it reads as a pasted
+ * sticker. A confident green at .38 stays a transparent film, so the card's own
+ * texture still shows through and the mark does not stop dead where an
+ * inline-code chip paints its own background, while the hue itself carries the
+ * brightness.
+ *
+ * Because the wash supplies the colour, the glyphs keep the body colour (an
+ * explicit color: inherit) instead of being recoloured; the label stays exactly as
+ * readable as unmarked body copy over the film. The underline colour is a paler
+ * green so the lower edge has a hard boundary, and only that colour is set here:
+ * the underline itself, its thickness and its offset come from the light rule
+ * above, which this rule deliberately does not repeat. */
 ::highlight(dsh-bm-mark){background-color:rgba(229,83,75,.26);text-decoration:underline;text-decoration-color:rgba(229,83,75,.7);text-decoration-thickness:1px;text-underline-offset:2px}
+body[data-ds-dark-theme] ::highlight(dsh-bm-mark){background-color:rgba(74,222,128,.38);text-decoration-color:rgba(134,239,172,.92);color:inherit}
 ::highlight(dsh-bm-find){background-color:rgba(56,189,248,.25);color:inherit}
 ::highlight(dsh-bm-find-active){background-color:rgba(255,159,10,.62);color:inherit;text-decoration:underline #ff9f0a 2px;text-underline-offset:3px}
 /* in-conversation find bar (values copied from the reference implementation) */

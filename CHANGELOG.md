@@ -23,12 +23,57 @@ The arcs, in order:
 | Making the jump land on the passage, in huge sessions | 4.0.2 – 4.0.9 | the jump stopped on a different paragraph; a fix made it worse than before; reaching one bookmark took ten clicks |
 | Making a captured passage readable | 4.1.0 – 4.3.0 | the note was clipped; the card was split into framed sub-blocks and then squeezed into one paragraph |
 | Saying which conversation and repository a bookmark belongs to | 4.4.0 | the group header was only a session id |
+| Letting a card use the width it already had | 4.4.1 | the row buttons held a column of the card body hostage, and the crimson mark composited into a muted brown block |
 
 The root cause of the fourth arc is worth stating plainly, because it is the kind
 of thing that only surfaces when a report is taken at face value: the title was
 read from the per-session snapshot, which carries transcript state and never had a
 title, so every group header fell back to an id. No amount of rendering work would
 have fixed it.
+
+## [4.4.1] - 2026-12-08
+
+### Fixed
+- A bookmark card no longer narrows its own body. The edit and delete buttons were
+  a flex sibling of `.dsh-bm-line`, so they reserved a ~60px column down the card's
+  full height and the passage beneath them was laid out in a box narrower than the
+  card: a three-column table (`name / size / where`) wrapped or clipped its last
+  column, and the "why this layout" note was wrapped short of the card edge. The
+  card is now one full-width column and the buttons are overlaid on the head row's
+  right edge, which reserves that gutter for the metadata line only — so the head
+  row ellipses a long session label instead of running under the buttons, and
+  everything below it spans the card's whole content width.
+- The editing card keeps its buttons in flow rather than overlaying them, because
+  it needs the width for the note field and reserving the gutter there would only
+  shorten its own metadata row.
+- A marked passage is readable in dark mode. The `.26` crimson that serves the
+  light theme composites into a muted brown block over a dark card, and going
+  heavier only trades that for a different failure: an opaque pale face reads as a
+  sticker. The dark rule is instead a fluorescent green wash plus a paler green
+  underline, with the glyphs left at the body colour:
+  `background-color: rgba(74, 222, 128, .38)`,
+  `text-decoration-color: rgba(134, 239, 172, .92)`, `color: inherit`. Only the
+  underline colour is restated — its style, `1px` thickness and `2px` offset come
+  from the light rule above, so the two rules cannot drift apart. Sampled from the
+  rendered pixels, the wash composites to `(49, 105, 71)` — `2.42:1` against the
+  card, so it tints the surface instead of replacing it — the unrecoloured text
+  still reads `5.99:1` on it, the underline measures `4.61:1` on the wash and
+  `11.18:1` against the card, and an inline-code chip keeps `1.48:1` against the
+  wash, so a code chip inside a passage still reads as a chip rather than being
+  swallowed by the fill. The light wash is unchanged byte for byte and still
+  measures `(248, 210, 208)` at `11.37:1`, so the two themes no longer share a hue.
+
+### Compatibility
+- The dark highlight is a second literal rule rather than a themed custom
+  property: `::highlight()` does not resolve `var()` against the originating
+  element here, so a token would have painted nothing.
+- `color: inherit` is stated explicitly rather than omitted. On its own the green
+  wash carries the mark, and the declaration keeps the label from picking up a
+  light-theme text colour if one is ever added to the shared rule — the passage has
+  to stay exactly as legible as unmarked body copy.
+- The wash is one declaration from being removable: with
+  `background-color: transparent` the underline still measures `11.18:1` against the
+  card, so the fill can be dropped without losing the mark.
 
 ## [4.4.0] - 2026-12-04
 

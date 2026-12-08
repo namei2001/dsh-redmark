@@ -6,7 +6,7 @@
 [English](README.md) · [中文](README.zh-CN.md)
 
 [![CI](https://github.com/namei2001/dsh-redmark/actions/workflows/ci.yml/badge.svg)](https://github.com/namei2001/dsh-redmark/actions)
-![Version](https://img.shields.io/badge/version-4.4.0-blue)
+![Version](https://img.shields.io/badge/version-4.4.1-blue)
 ![Node](https://img.shields.io/badge/node-%3E%3D18-green)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platform](https://img.shields.io/badge/platform-DSH%20Web%20Bundle-orange)
@@ -61,7 +61,7 @@
 ```json
 {
   "name": "@local/dsh-redmark",
-  "version": "4.4.0",
+  "version": "4.4.1",
   "type": "module",
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
@@ -190,6 +190,13 @@ reveal align ok=true turn=63 before=... after=...            ← 跳转对齐正
 - 分组头改为两行——名称在上，`项目 · 时间窗` 在下——搜索同时覆盖会话名与项目名，而不只是备注和引用。
 - 在字段存在之前存下的行会在加载时回填一次，且只写缺失字段，避免写入反过来触发自身。
 
+**第 5 轮：卡片把一列宽度花在了自己的按钮上（4.4.1）。** 无头 Chrome 实测：卡片宽 `468px`，而正文内容盒只有 `372px`。编辑/删除两个按钮一直是 `.dsh-bm-line` 的弹性兄弟，于是在整张卡片高度上占住了约 60px——它只以症状的形式暴露出来：三列的表格把最后一列挤到换行。
+
+- 卡片改成单列占满，按钮浮在元信息行右侧（`position: absolute; top: 7px; right: 11px`）。正文内容宽 `372px → 442px`，表格不再折行。
+- 通栏只在元信息行上预留（`.dsh-bm-line > .dsh-bm-meta { padding-right: 60px }`），所以会话名过长时是省略号，而不是钻到按钮底下；编辑态卡片仍让按钮留在文档流里，因为备注输入区需要这段宽度。
+- 同一轮修掉了暗夜模式下的标记。浅色主题用的 `.26` 洋红叠到深色卡片上会合成一块发闷的棕色，而加重底纹只会换一种坏法：不透明浅底像一张贴纸。暗夜规则因此改成**荧光绿底纹 + 淡绿下划线**，文字保持正文色：底色 `rgba(74, 222, 128, .38)`、下划线色 `rgba(134, 239, 172, .92)`、`color: inherit`。下划线只重述了颜色——样式、`1px` 粗细与 `2px` 偏移沿用上面那条浅色规则，两条规则因此不会各自漂移。采样渲染像素实测：底纹合成 `(49, 105, 71)`，相对卡片 `2.42:1`（是染色而不是替换底色）；文字未改色，在底纹上仍有 `5.99:1`；下划线在底纹上 `4.61:1`、相对卡片 `11.18:1`；行内代码框相对底纹保留 `1.48:1`，所以夹在摘录里的代码框依然看得出来，不会被底纹一起吞掉。浅色底纹一个字节都没动（实测仍是 `(248, 210, 208)`、`11.37:1`），两个主题不再共用同一个色相。
+- 这条规则仍是字面量，因为 `::highlight()` 在这里不会对原始元素解析 `var()`，用变量会什么都不画。之所以显式写 `color: inherit`，是为了让文字在将来共用规则若加入浅色文字色时也不会被改色——标记由底纹承担，文字必须和未标记的正文一样可读。底纹本身还可以一条声明就退掉——把 `background-color` 设为 `transparent` 后，下划线实测仍有 `11.18:1`，所以底色是可选项而非必需项。
+
 逐版本记录见 [CHANGELOG.md](CHANGELOG.md)，机制说明见 [docs/architecture.md](docs/architecture.md)。
 
 ## 数据与隐私
@@ -241,7 +248,7 @@ $proj = "C:\Users\EDY\Documents\deepseek-harness\default-workspace\dsh-redmark"
 预期输出：
 
 ```
-Bundle check OK: @local/dsh-redmark@4.4.0
+Bundle check OK: @local/dsh-redmark@4.4.1
 # 17 tests passed
 ```
 
