@@ -214,8 +214,9 @@ is intentionally narrow — all of these must hold:
 2. no intent stamped within 700 ms (quiet) — reader-initiated scrolls are
    respected, never repaired;
 3. near tail, `gap < 600` px;
-4. cooldown elapsed (> 1.2 s, repair re-arms after 220 ms);
-5. no jump in flight (`jumpInFlight` false).
+4. cooldown elapsed — each repair re-arms `cooldownUntil = now + 220` ms
+   (220 ms, not seconds);
+5. no jump in flight (`jumpInFlight === 0`).
 
 Deliberate non-goals, learned from the trace:
 

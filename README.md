@@ -61,7 +61,7 @@ trigger — see the [optimization history](#jump-back--follow-tail-guard-optimiz
 | Find in conversation | `Ctrl/Cmd+F` capture-phase shortcut that never steals keystrokes from input fields; highlighted, step-wise navigation |
 | Follow-tail guard | Repairs intentless pin drops under narrow conditions, respects deliberate reader scrolling, capped at 200 repairs |
 | Best-effort persistence | `localStorage` as primary store; optional JSON mirror through the Host `/dsh-redmark` route |
-| Structured diagnostics | Jump/guard metrics written to `dsh-redmark-trace.log`, with 1 MiB rotation |
+| Structured diagnostics | Jump/guard metrics written to `dsh-redmark-trace.log`, capped at 1 MiB and overwritten in place |
 
 ## Install & enable
 
@@ -88,21 +88,30 @@ This repository is a local DSH Cordis bundle with zero npm dependencies. Key
 - `immediately: true` injects the web client as soon as the conversation UI loads.
 - `client.js` is loaded via `window.__ModuleLoader__.load({ id, factory })`; React
   and React-DOM are provided by the host.
+- The Node `>=18` badge is advisory: `package.json` declares no `engines` field, CI
+  runs Node 20, and the development machine verified on Node v24.21.0.
 
 **Local development install (directory junction).** Place the repository in your
 workspace, create a directory junction in the profile pointing at it, then reload
-DSH — no copying needed. On the development machine the junction is configured as:
+DSH — no copying needed. The shape is:
 
 ```text
-C:\Users\EDY\.dsh\profiles\desktop\node_modules\@local\dsh-redmark
-  → C:\Users\EDY\Documents\deepseek-harness\default-workspace\dsh-redmark
+<dsh-profile-dir>\node_modules\@local\dsh-redmark
+  → <repo-dir>
 ```
 
-To recreate it on another machine (replace the paths with your actual repository
-location; open PowerShell as Administrator):
+Example values on a development machine (substitute your own):
+
+```text
+C:\Users\<you>\.dsh\profiles\desktop\node_modules\@local\dsh-redmark
+  → D:\code\dsh-redmark
+```
+
+To recreate it on another machine (replace the placeholders with your actual
+repository location; open PowerShell as Administrator):
 
 ```powershell
-$repo = "C:\Users\EDY\Documents\deepseek-harness\default-workspace\dsh-redmark"
+$repo = "<repo-dir>"          # e.g. D:\code\dsh-redmark
 $link = "$env:USERPROFILE\.dsh\profiles\desktop\node_modules\@local\dsh-redmark"
 New-Item -ItemType Directory -Force (Split-Path $link)
 cmd /c mklink /J "$link" "$repo"
@@ -112,18 +121,21 @@ Then reload the bundle in DSH (or restart DSH) for it to take effect.
 
 ## Quick start
 
-1. **Bookmark**: hover an assistant message in a long conversation and click the
-   bookmark action in its toolbar (or select text and use the selection menu),
-   then enter a note and save (≤ 8000 chars; max 500 per session). A captured
-   selection keeps its line breaks and indentation, up to 3000 characters.
+1. **Bookmark**: hover an assistant message and click the bookmark action in its
+   toolbar (or select text and use the selection menu), then enter a note and save.
+   A note is capped at 8000 chars (`MAX_NOTE`); the per-session list is capped at
+   500 (`MAX_LIST`), where the cap is applied on **read** — the list is truncated
+   to 500 and traced as `store: list truncated to MAX_LIST=500`, not rejected on
+   write. A captured selection keeps its line breaks and indentation, up to 3000
+   characters (`MAX_QUOTE`).
 2. **Edit**: each card has a pencil button left of the delete button. `Enter`
    wraps, `Cmd/Ctrl+Enter` saves, `Escape` cancels. Only the note is editable —
    a text bookmark's quote stays the read-only anchor the jump uses.
-3. **Read**: quotes and notes render with structure — code fences, ASCII
-   diagrams, lists, tables and inline markup — inside the card itself, with no
-   sub-panels or per-block buttons. Code wraps with the text; a diagram keeps its
-   alignment and scrolls sideways. Anything over 8 lines or 420 characters
-   collapses behind a **Show more** control.
+3. **Read**: quotes and notes render with structure. Everything lives inside the
+   card itself, with no sub-panels and no per-block buttons. Code wraps with the
+   text; a diagram keeps its alignment and scrolls sideways. Anything over
+   `FOLD_LINES = 8` lines or `FOLD_CHARS = 420` characters collapses behind a
+   **Show more** control.
 4. **Open the panel**: use the header utility button, the panel list in the
    sidebar, or the `dsh-redmark` tab on the right side.
 5. **Jump back**: click any bookmark. The engine reuses DSH's navigation rail and
@@ -147,7 +159,7 @@ to the DSH ecosystem (`pyproject.toml` → `package.json`,
 | `docs/` | ✅ `docs/architecture.md`, `docs/usage.md` | Architecture (incl. jump-back) and usage/troubleshooting docs |
 | `scripts/` | ✅ `scripts/check-bundle.js` | Zero-dependency manifest validator: files present, manifest correct, JS parseable |
 | `src/your_package/` | ✅ `index.js` + `client.js` | Host half / Web half entry points (DSH bundle layout) |
-| `tests/` | ✅ `test/bundle.test.js`, `test/README.md` | 7 `node:test` cases guarding the bundle's structural contract |
+| `tests/` | ✅ `test/bundle.test.js`, `test/README.md` | 20 `node:test` cases guarding the bundle's structural contract |
 | `.env.example` | ✅ `.env.example` | Directory variables only (`DSH_HOME` etc.), **no secrets** |
 | `.gitignore` | ✅ `.gitignore` | Ignores runtime JSON/logs, `.env`, `client.js.bak*` |
 | `CHANGELOG.md` | ✅ `CHANGELOG.md` | Keep a Changelog + SemVer, records optimization rounds |
@@ -168,27 +180,38 @@ standalone.
 ## Jump-back & follow-tail guard: optimization history
 
 This is the core of the project's many tuning rounds. Diagnostic evidence lives
-at `%USERPROFILE%\.dsh\dsh-redmark-trace.log` (plus `.bak-*` rotation backups).
+at `<DSH_HOME>/dsh-redmark-trace.log` (default `%USERPROFILE%\.dsh\`). The log is
+capped at `TRACE_MAX_BYTES = 1 MiB` and is overwritten in place when it is
+reached — **no history volumes are kept** — and each flush writes at most 200
+lines of 400 characters. Save a copy yourself if you need a long-term baseline.
 
-**Problem 1: the view silently stops following the tail.** While a reply streams
-and `scrollHeight` grows, the layout change from mounting the bookmark trigger
-is interpreted by DSH as "reader scrolled", so `followingTail` is dropped and
-the view slides back to your last message.
+<details>
+<summary>Problem 1 — the view silently stops following the tail (click to expand)</summary>
+
+While a reply streams and `scrollHeight` grows, the layout change from mounting
+the bookmark trigger is interpreted by DSH as "reader scrolled", so
+`followingTail` is dropped and the view slides back to your last message.
 
 - Measured: mounting the trigger as a slot box inside the scroll flow added
   32–96 px per mount, exceeding DSH's 24 px follow tolerance. Fix: mount the
   trigger as a flex item in the toolbar's **already-reserved 28 px row**, so it
   no longer grows the transcript.
 - Guard: `startFollowGuard()` re-pins only when **all** narrow conditions hold —
-  the anchor was on then off, no reader intent within 700 ms, near the tail
-  (`gap < 600`), cooldown > 1.2 s, and no jump in flight (`jumpInFlight=false`).
+  the anchor was on then off, no reader intent within 700 ms
+  (`quiet = lastIntentAt === 0 || now - lastIntentAt > 700`), near the tail
+  (`gap < 600`), cooldown elapsed (`cooldownUntil = now + 220`), and no jump in
+  flight (`jumpInFlight === 0`).
   Deliberate reader scrolling (`intentless=false`) is never repaired.
 - Deliberately avoided: no gap-based repair (an idle pinned view already has a
   ~240 px gap from the collapsed input area); no streaming requirement (the pin
-  drop commonly appears 0.62 s after mount); a 200-repair cap, after which the
-  guard stays pass-through until reload.
+  drop commonly appears 0.62 s after arm); a 200-repair cap, after which the
+  guard stays pass-through until reload and traces
+  `guard: repair cap reached (200), staying pass-through until reload`.
 
-**Problem 2: cross-turn jumps were inaccurate / flickered.**
+</details>
+
+<details>
+<summary>Problem 2 — cross-turn jumps were inaccurate / flickered (click to expand)</summary>
 
 - `railTurnOf` now reads the **trailing number** of the rail item's
   `aria-label` — localized labels may contain another digit, and matching the
@@ -197,24 +220,27 @@ the view slides back to your last message.
   and called directly; the rail is never clicked or scrolled (two writers caused
   flicker). `jumpViaRail` holds `jumpInFlight` for the whole request so a
   concurrent re-pin cannot cancel DSH's pending navigation.
-- `jumpToTurn` prefers DSH's own scroll anchors (Plan C: `save(null)` to return
-  to the tail, `save(position)` to pin), falling back to the legacy pager only
-  when no rail handle exists; it pages in up to 240 pages when necessary, then
-  bisects the scrollport with 48 probes to land precisely. All queries are scoped
-  to the target session (`[data-conversation-session="<id>"]`), so cross-session
-  jumps no longer land in the wrong conversation.
+- `jumpToTurn` prefers DSH's own scroll anchors (`save(null)` to return to the
+  tail, `save(position)` to pin), falling back to the legacy pager only when no
+  rail handle exists; it pages in up to `JUMP_MAX_PAGES = 240` pages when
+  necessary, then bisects the scrollport with `JUMP_PROBES = 48` probes to land
+  precisely. All queries are scoped to the target session
+  (`[data-conversation-session="<id>"]`), so cross-session jumps no longer land
+  in the wrong conversation.
 - **Text bookmarks land on the passage, not the turn row.** The jump still pages
   the Turn into view but skips turn-row centring; `revealQuotedNode` then walks
   the scrollport to the quoted paragraph. A stored node's kind+step is used to
   disambiguate short quotes that also appear in reasoning nodes, and the reader's
   scroll anchor is snapshotted and restored around the walk.
 - **Huge / still-loading sessions.** Mount waits use a 30 s wall-clock deadline
-  and check the session snapshot's `openState` (the shell leaves the Chat flow
-  unmounted while `loading`); a session still loading at the deadline gets a
-  specific "still loading" toast. The passage walk is progress-bounded with a
-  stall detector instead of a fixed 12-screen cap — a bookmark in a multi-screen
-  Turn now reaches its passage in one click. Paging and walking are alternated
-  up to four rounds, and the success toast reflects the passage walk's result.
+  (`scrollerDeadline = Date.now() + 30000`) and check the session snapshot's
+  `openState` (the shell leaves the Chat flow unmounted while `loading`); a
+  session still loading at the deadline gets a specific "still loading" toast.
+  The passage walk is progress-bounded with a stall detector instead of a fixed
+  screen cap. Paging and walking are alternated up to four rounds, and the
+  success toast reflects the passage walk's result.
+
+</details>
 
 **Sample diagnostics** (from a real trace, showing the mechanism at work):
 
@@ -230,14 +256,19 @@ criteria.
 
 ## Rendering & labels: optimization history
 
-The card face and the all-sessions page went through their own rounds. Each one
-started from a screenshot the card got wrong, not from a guess — the same
-evidence-first loop as the jump work above.
+The card face and the all-sessions page went through their own rounds. The loop is
+always the same shape: a screenshot or a headless-Chrome measurement fixes the
+symptom (how wide the card actually is, what the wash composites to, what the icon
+looks like at 16 px), and the cause is then established from DOM structure and
+style computation, the rendering rules for `::highlight()` and `<img>`, event
+timing and trace fields. Each round below names the evidence it was decided on.
 
-**Round 1 — the note was unreadable (4.1.0).** The row editor reused
-`.dsh-bm-edit-input`, which had been styled for a one-line field: transparent
-background, `border: none`, secondary label colour, 12 px. A multi-line note
-therefore looked like a disabled paragraph.
+<details>
+<summary>Round 1 — the note was unreadable (4.1.0)</summary>
+
+The row editor reused `.dsh-bm-edit-input`, which had been styled for a one-line
+field: transparent background, `border: none`, secondary label colour, 12 px. A
+multi-line note therefore looked like a disabled paragraph.
 
 - Replaced it with a real field: 12.5 px at 19 px line height, a visible field
   fill, `field-sizing: content` where the engine supports it, and a
@@ -249,10 +280,14 @@ therefore looked like a disabled paragraph.
 - Removed `BookmarkView`, an editor that no slot referenced, rather than porting
   its quirks forward.
 
-**Round 2 — the card grew a stack of sub-panels (4.2.0 → 4.2.1).** The first
-structural renderer wrapped every code block and every ASCII diagram in its own
-bordered panel with a per-block wrap/scroll toggle. Beside the reference design it
-read as a control panel bolted onto a bookmark.
+</details>
+
+<details>
+<summary>Round 2 — the card grew a stack of sub-panels (4.2.0 → 4.2.1)</summary>
+
+The first structural renderer wrapped every code block and every ASCII diagram in
+its own bordered panel with a per-block wrap/scroll toggle. Beside the reference
+design it read as a control panel bolted onto a bookmark.
 
 - Flattened to one surface: blocks render inline with no sub-border and no
   per-block control; only one **Show more / Show less** remains per card.
@@ -265,8 +300,12 @@ read as a control panel bolted onto a bookmark.
 - `Range.toString()` splits a diagram into a paragraph per blank line, so
   `parseBlocks` now absorbs a diagram's continuation sections into one block.
 
-**Round 3 — a heading and its list arrived as one paragraph (4.3.0).** Measured
-with headless Chrome: `Range.toString()` puts exactly one `\n` at a block
+</details>
+
+<details>
+<summary>Round 3 — a heading and its list arrived as one paragraph (4.3.0)</summary>
+
+Measured with headless Chrome: `Range.toString()` puts exactly one `\n` at a block
 boundary, and a list marker lives in the element's semantics, not in any text
 node. The capture layer, not the renderer, was at fault.
 
@@ -277,9 +316,13 @@ node. The capture layer, not the renderer, was at fault.
   so it cannot swallow the rest of the card; a passage that parses to plain text
   stays plain.
 
-**Round 4 — every conversation was a session id (4.4.0).** Group headers showed
-`session-2518`, because the title was being read from the per-session snapshot,
-which carries transcript state only and never had one.
+</details>
+
+<details>
+<summary>Round 4 — every conversation was a session id (4.4.0)</summary>
+
+Group headers showed `session-2518`, because the title was being read from the
+per-session snapshot, which carries transcript state only and never had one.
 
 - Read the sessions list snapshot instead, and resolve the name as: shell title →
   working-directory basename → first-prompt preview → stored `sessionTitle` →
@@ -292,11 +335,15 @@ which carries transcript state only and never had one.
 - Rows that predate the fields are backfilled once on load, writing only what is
   missing so the write cannot retrigger its own effect.
 
-**Round 5 — the card spent a column on its own buttons (4.4.1).** Measured in
-headless Chrome: the body's content box was `372px` inside a `468px` card. The
-edit/delete pair had been a flex sibling of `.dsh-bm-line`, so it held ~60px for
-the card's entire height — which only showed up as a symptom, a three-column
-table wrapping its last column.
+</details>
+
+<details>
+<summary>Round 5 — the card spent a column on its own buttons (4.4.1)</summary>
+
+Measured in headless Chrome: the body's content box was `372px` inside a `468px`
+card. The edit/delete pair had been a flex sibling of `.dsh-bm-line`, so it held
+~60px for the card's entire height — which only showed up as a symptom, a
+three-column table wrapping its last column.
 
 - Made the card one full-width column and overlaid the buttons on the head row
   (`position: absolute; top: 7px; right: 11px`). Body content went
@@ -325,11 +372,16 @@ table wrapping its last column.
   light-theme text colour if one is ever added to the shared rule. The fill itself
   is one declaration from being removed: with `background-color: transparent` the
   underline still measures `11.18:1` against the card.
-**Round 6 — the icon disappeared at row size (4.4.2).** The mark was a `1.6`-unit
-outline filled with `currentColor`. Plugin Manager renders a plugin icon through an
-`<img>`, where `currentColor` has no inherited value to resolve against and falls
-back to black rather than the accent, and a hairline silhouette lost its tail notch
-once it was drawn at 16px.
+
+</details>
+
+<details>
+<summary>Round 6 — the icon disappeared at row size (4.4.2)</summary>
+
+The mark was a `1.6`-unit outline filled with `currentColor`. Plugin Manager
+renders a plugin icon through an `<img>`, where `currentColor` has no inherited
+value to resolve against and falls back to black rather than the accent, and a
+hairline silhouette lost its tail notch once it was drawn at 16px.
 
 - Redrawn as a solid coral bookmark (`#F43B30`) with the locator ring punched out as
   two `evenodd` subpaths: the band is filled white on purpose, while the eye in the
@@ -342,6 +394,8 @@ once it was drawn at 16px.
   standalone image; saved as UTF-8 without a BOM so the first byte is the `<` of the
   root element.
 
+</details>
+
 See [CHANGELOG.md](CHANGELOG.md) for the per-version record and
 [docs/architecture.md](docs/architecture.md) for the mechanisms.
 
@@ -350,9 +404,9 @@ See [CHANGELOG.md](CHANGELOG.md) for the per-version record and
 | Data | Location | Nature |
 | --- | --- | --- |
 | Bookmark store (authoritative) | browser `localStorage` key `dsh.dsh-redmark.<sessionId>` | Per-session, authoritative |
-| Durability mirror | `%USERPROFILE%\.dsh\dsh-redmark.json` (or `$DSH_HOME`) | Best-effort, 16 MiB cap; works even if the route is unavailable |
-| Diagnostic log | `%USERPROFILE%\.dsh\dsh-redmark-trace.log` | Structural metrics only, 1 MiB rotation |
-| Recovery backups | `.erased-*`, `*.corrupt`, `*.bak-*` | Protection against erase/corruption |
+| Durability mirror | `<DSH_HOME>\dsh-redmark.json` (default `%USERPROFILE%\.dsh\`) | Best-effort, 16 MiB cap; works even if the route is unavailable |
+| Diagnostic log | `<DSH_HOME>\dsh-redmark-trace.log` | Structural metrics only, 1 MiB cap, overwritten in place |
+| Recovery backups | `dsh-redmark.json.erased-<ts>`, `dsh-redmark.json.corrupt-<ts>` | Kept before an erase / renamed on a parse failure — JSON store only |
 
 - The plugin **reads no API keys** and sends data only to its own same-origin
   `/dsh-redmark` route.
@@ -360,7 +414,10 @@ See [CHANGELOG.md](CHANGELOG.md) for the per-version record and
   apply time, it logs `dsh-redmark: webServer unavailable, durability mirror
   disabled` and keeps working from `localStorage`.
 - Writes use a temporary file + `rename` for atomic persistence; a parse
-  failure renames the file to `*.corrupt` rather than silently clearing it.
+  failure renames the file to `dsh-redmark.json.corrupt-<ts>` rather than silently
+  clearing it.
+- Clearing one conversation copies the previous list to
+  `dsh-redmark.json.erased-<ts>` before writing, when that list was not empty.
 
 ## Diagnostics & troubleshooting
 
@@ -378,17 +435,19 @@ Get-Content "$env:USERPROFILE\.dsh\dsh-redmark-trace.log" -Tail 120
 | "Still loading" toast | `openState=loading` in `jump: root gate` | The huge session is not open yet; wait for it to finish loading and click again |
 | "Quoted passage not loaded" | `jump: quote centred ok=false` | The walk was bounded; scroll a little into that Turn so the passage paints, or click again to page more history |
 | Mirror not working | No route in log / `durable=false` | Only affects cross-browser recovery; `localStorage` still works |
+| Bookmark count quietly shrank | `store: list truncated to MAX_LIST=500` | That session exceeded 500 entries; the cap applies on read — delete stale bookmarks |
 
 See [docs/usage.md](docs/usage.md), "Reading the diagnostic trace", for details.
 
 ## Development commands
 
-Node may not be on `PATH` in the DSH environment; use the bundled Node (v24.x).
-These commands are copy-paste ready (adjust paths for your machine):
+Node may not be on `PATH` in the DSH environment; use the bundled Node (verified on
+v24.21.0). Substitute `<node-exe>` and `<repo-dir>` for your own paths and the
+commands run as-is:
 
 ```powershell
-$node = "C:\Users\EDY\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe"
-$proj = "C:\Users\EDY\Documents\deepseek-harness\default-workspace\dsh-redmark"
+$node = "<node-exe>"     # e.g. C:\Users\<you>\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe
+$proj = "<repo-dir>"     # e.g. D:\code\dsh-redmark
 
 & $node --check "$proj\client.js"
 & $node --check "$proj\index.js"
@@ -400,7 +459,10 @@ Expected output:
 
 ```
 Bundle check OK: @local/dsh-redmark@4.4.2
-# 17 tests passed
+ℹ tests 20
+ℹ suites 0
+ℹ pass 20
+ℹ fail 0
 ```
 
 > `--experimental-test-isolation=none` is only needed inside the DSH sandbox,
@@ -412,33 +474,53 @@ CI (GitHub Actions, Node 20) runs `scripts/check-bundle.js` and
 
 ## FAQ
 
-**Q: Why no `pyproject.toml` / `src/` / `Dockerfile`?**
-A: This is a DSH Cordis **JS bundle**, not a Python service. The equivalents are
+<details>
+<summary>Why no pyproject.toml / src/ / Dockerfile?</summary>
+
+This is a DSH Cordis **JS bundle**, not a Python service. The equivalents are
 `package.json` and root-level `index.js` / `client.js`; the plugin runs inside
 the DSH desktop process and needs no container.
 
-**Q: Jumping into a very large session fails with "still loading" / the quote is not shown.**
-A: The shell leaves the Chat flow unmounted until the session finishes loading
-(`openState === 'open'`). dsh-redmark now waits up to 30 s for that state; if the
-session is still loading at the deadline, wait a moment and click the bookmark
-again. Text bookmarks use a progress-bounded passage walk (plus up to four
-paging rounds), so a passage deep inside a huge Turn is reached in one click in
-most cases; if the toast says the quote is not loaded yet, scroll a little into
-that Turn so the passage paints, then click again.
+</details>
 
-**Q: Will deleting the trace log lose bookmarks?**
-A: No. Bookmarks live in `localStorage` (plus the optional JSON mirror); the log
+<details>
+<summary>Jumping into a very large session fails with "still loading" / the quote is not shown</summary>
+
+The shell leaves the Chat flow unmounted until the session finishes loading
+(`openState === 'open'`). dsh-redmark waits up to 30 s for that state; if the
+session is still loading at the deadline it shows a dedicated toast — wait a
+moment and click the bookmark again. Text bookmarks use a progress-bounded
+passage walk (plus up to four paging rounds), so a passage deep inside a huge
+Turn is reached in one click in most cases; if the toast says the quote is not
+loaded yet, scroll a little into that Turn so the passage paints, then click
+again.
+
+</details>
+
+<details>
+<summary>Will deleting the trace log lose bookmarks?</summary>
+
+No. Bookmarks live in `localStorage` (plus the optional JSON mirror); the log
 is for diagnostics only.
 
-**Q: Will bookmarks survive a browser switch?**
-A: `localStorage` does not cross browsers. If the Host route is available the
+</details>
+
+<details>
+<summary>Will bookmarks survive a browser switch?</summary>
+
+`localStorage` does not cross browsers. If the Host route is available the
 JSON mirror can help recover them — do not treat the JSON as the only copy.
+
+</details>
 
 ## Security
 
 - `.env.example` contains directory variables only; never put secrets in it.
-- The route verifies same-origin (`sec-fetch-site` / `origin`); records are
-  sanitized server-side, with length caps on notes and text.
+- The route verifies same-origin: `sec-fetch-site` must be `same-origin` or
+  `none`, and the `origin` host is compared too.
+- Records are sanitized server-side with length caps on notes, quotes, rich text,
+  the project path and the session id; the request body is capped at 4 MiB and the
+  mirror file at 16 MiB.
 - Diagnostics swallow all failures and never interrupt functionality; the log
   contains no conversation text or secrets.
 - Do not commit `dsh-redmark.json`, trace logs, `.env`, or `client.js.bak*`

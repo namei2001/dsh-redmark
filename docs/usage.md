@@ -119,11 +119,11 @@ and navigable with next/previous.
 | Item | Location | Purpose |
 | --- | --- | --- |
 | Bookmark store (primary) | browser `localStorage` key `dsh.dsh-redmark.<sessionId>` | Authoritative, per-session bookmarks |
-| Legacy store (adopted) | an older `dsh.*.<sessionId>` localStorage key | Adopted and copied forward on first use; left intact |
-| Durability mirror | `%USERPROFILE%\.dsh\dsh-redmark.json` (or `<DSH_HOME>/...`) | Best-effort JSON mirror; 16 MiB cap |
-| Legacy mirror (adopted) | an older `.dsh\*.json` mirror file | Loaded when `dsh-redmark.json` is absent |
-| Diagnostic trace | `%USERPROFILE%\.dsh\dsh-redmark-trace.log` | Structured jump/guard metrics; 1 MiB rotation |
-| Erase backup | `<DSH_HOME>/dsh-redmark*.erased-*`, `*.corrupt`, `*.bak-*` | Recovery on erase/corruption |
+| Legacy store (adopted) | `localStorage` key `dsh.session-bookmarks.<sessionId>` | Adopted and copied forward on first use; left intact |
+| Durability mirror | `<DSH_HOME>\dsh-redmark.json` (default `%USERPROFILE%\.dsh\`) | Best-effort JSON mirror; 16 MiB cap |
+| Legacy mirror (adopted) | `<DSH_HOME>\session-bookmarks.json` | Read when `dsh-redmark.json` is absent |
+| Diagnostic trace | `<DSH_HOME>\dsh-redmark-trace.log` | Structured jump/guard metrics; 1 MiB cap, overwritten in place |
+| Erase / corrupt backups | `dsh-redmark.json.erased-<ts>`, `dsh-redmark.json.corrupt-<ts>` | Recovery on erase / corruption |
 
 The Host endpoint is optional: if `webServer` is unavailable at apply time the
 plugin logs `dsh-redmark: webServer unavailable, durability mirror disabled`
@@ -136,7 +136,7 @@ structural metrics (gap, intent, row counts) — not conversation text or secret
 Open the log with:
 
 ```powershell
-Get-Content "C:\Users\EDY\.dsh\dsh-redmark-trace.log" -Tail 120
+Get-Content "$env:USERPROFILE\.dsh\dsh-redmark-trace.log" -Tail 120
 ```
 
 Representative lines and what they mean:
@@ -184,15 +184,19 @@ jump: quote not mounted (reason=el) turn=63 round=1, asking the rail to load thr
 currently mounted. `quote centred ok=true` means the walk reached the passage;
 `ok=false` with `reason=stuck` (scrollport clamped) or `budget` means the reader
 should scroll a little into that Turn and click again. `reason=text-missing`
-means the stored quote no longer exists. Backups of earlier tuning rounds are
-kept next to the live log as `dsh-redmark-trace.log.bak-*`.
+means the stored quote no longer exists.
+
+The log has no history volumes: once it reaches `TRACE_MAX_BYTES = 1 MiB` the
+file is overwritten in place, and there is no `.bak-*` sibling. Copy it out
+yourself before it fills if you need a baseline for comparison.
 
 ## Verification commands
 
 ```powershell
-$node = "C:\Users\EDY\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe"
-& $node --check "C:\Users\EDY\Documents\deepseek-harness\default-workspace\dsh-redmark\client.js"
-& $node --check "C:\Users\EDY\Documents\deepseek-harness\default-workspace\dsh-redmark\index.js"
-& $node "C:\Users\EDY\Documents\deepseek-harness\default-workspace\dsh-redmark\scripts\check-bundle.js"
-& $node --test --experimental-test-isolation=none "C:\Users\EDY\Documents\deepseek-harness\default-workspace\dsh-redmark\test\bundle.test.js"
+$node = "<node-exe>"     # e.g. C:\Users\<you>\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe
+$proj = "<repo-dir>"     # e.g. D:\code\dsh-redmark
+& $node --check "$proj\client.js"
+& $node --check "$proj\index.js"
+& $node "$proj\scripts\check-bundle.js"
+& $node --test --experimental-test-isolation=none "$proj\test\bundle.test.js"
 ```
