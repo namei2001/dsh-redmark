@@ -26,6 +26,28 @@ test('package.json is a complete DSH bundle manifest', () => {
   assert.equal(pkg.exports['./icon'], './icon.svg')
 })
 
+test('icon.svg is a self-contained coral bookmark with a cut-out ring', () => {
+  const svg = read('icon.svg')
+  // Plugin Manager loads the icon as an image and enforces this ceiling itself.
+  assert.ok(Buffer.byteLength(svg, 'utf8') <= 256 * 1024, 'icon must stay under 256 KiB')
+  // 36x36 is the documented drawing size, and Plugin Manager draws the tile, so
+  // the artwork must not carry a background of its own.
+  assert.match(svg, /width="36" height="36" viewBox="0 0 36 36"/)
+  assert.doesNotMatch(svg, /<rect/, 'no background tile: the panel draws one')
+  // Rendered through an <img>, so the colour has to be literal — currentColor
+  // would resolve to black instead of the coral the design calls for.
+  assert.doesNotMatch(svg, /currentColor/, 'the icon must not depend on currentColor')
+  assert.match(svg, /fill="#F43B30"/)
+  // The ring is white by design; its eye is a real hole. Two subpaths under
+  // evenodd fill the ring band and leave the centre unpainted, so the tile shows
+  // through the middle instead of a white puck being glued on top.
+  assert.match(svg, /fill="#fff" fill-rule="evenodd"/)
+  // Self-contained geometry only: no scripts, styling, animation, or raster.
+  for (const bad of ['<script', '<style', '<foreignObject', '<image', '<animate', '<text']) {
+    assert.ok(!svg.includes(bad), `icon must not contain ${bad}`)
+  }
+})
+
 test('cordis.patch.yml inserts the bundle', () => {
   const patch = read('cordis.patch.yml')
   assert.match(patch, /insert:/)

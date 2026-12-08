@@ -24,12 +24,30 @@ The arcs, in order:
 | Making a captured passage readable | 4.1.0 – 4.3.0 | the note was clipped; the card was split into framed sub-blocks and then squeezed into one paragraph |
 | Saying which conversation and repository a bookmark belongs to | 4.4.0 | the group header was only a session id |
 | Letting a card use the width it already had | 4.4.1 | the row buttons held a column of the card body hostage, and the crimson mark composited into a muted brown block |
+| A mark a reader can find at row size | 4.4.2 | the plugin icon was a hairline outline that vanished into the tile at 16px |
 
 The root cause of the fourth arc is worth stating plainly, because it is the kind
 of thing that only surfaces when a report is taken at face value: the title was
 read from the per-session snapshot, which carries transcript state and never had a
 title, so every group header fell back to an id. No amount of rendering work would
 have fixed it.
+
+## [4.4.2] - 2026-12-08
+
+### Changed
+- `icon.svg` is now a solid coral bookmark with a punched-out locator ring instead
+  of a 1.6-unit outline on `currentColor`. Plugin Manager renders the icon through
+  an `<img>`, so `currentColor` resolved to black rather than the accent, and a
+  hairline silhouette lost its tail notch at row size. The new mark is drawn at the
+  documented `36×36` size and stops at the artwork: the tile, its background and
+  its radius belong to the panel, which is why the file carries no `<rect>`. The
+  ring band is drawn with two `evenodd` subpaths, so the eye in the middle is
+  genuinely unpainted instead of a white puck glued onto a red page; the band
+  itself stays white on purpose, because that is what keeps the mark legible at
+  16px. The file is 419 bytes and declares no `var()`,
+  `<style>`, `<text>` or animation, so it decodes as a standalone image.
+- The file is UTF-8 without a BOM. Its first byte is the `<` of the root element,
+  so a decoder does not see three stray bytes ahead of the XML declaration.
 
 ## [4.4.1] - 2026-12-08
 

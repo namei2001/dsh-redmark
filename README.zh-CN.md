@@ -6,7 +6,7 @@
 [English](README.md) · [中文](README.zh-CN.md)
 
 [![CI](https://github.com/namei2001/dsh-redmark/actions/workflows/ci.yml/badge.svg)](https://github.com/namei2001/dsh-redmark/actions)
-![Version](https://img.shields.io/badge/version-4.4.1-blue)
+![Version](https://img.shields.io/badge/version-4.4.2-blue)
 ![Node](https://img.shields.io/badge/node-%3E%3D18-green)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platform](https://img.shields.io/badge/platform-DSH%20Web%20Bundle-orange)
@@ -61,7 +61,7 @@
 ```json
 {
   "name": "@local/dsh-redmark",
-  "version": "4.4.1",
+  "version": "4.4.2",
   "type": "module",
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
@@ -196,6 +196,11 @@ reveal align ok=true turn=63 before=... after=...            ← 跳转对齐正
 - 通栏只在元信息行上预留（`.dsh-bm-line > .dsh-bm-meta { padding-right: 60px }`），所以会话名过长时是省略号，而不是钻到按钮底下；编辑态卡片仍让按钮留在文档流里，因为备注输入区需要这段宽度。
 - 同一轮修掉了暗夜模式下的标记。浅色主题用的 `.26` 洋红叠到深色卡片上会合成一块发闷的棕色，而加重底纹只会换一种坏法：不透明浅底像一张贴纸。暗夜规则因此改成**荧光绿底纹 + 淡绿下划线**，文字保持正文色：底色 `rgba(74, 222, 128, .38)`、下划线色 `rgba(134, 239, 172, .92)`、`color: inherit`。下划线只重述了颜色——样式、`1px` 粗细与 `2px` 偏移沿用上面那条浅色规则，两条规则因此不会各自漂移。采样渲染像素实测：底纹合成 `(49, 105, 71)`，相对卡片 `2.42:1`（是染色而不是替换底色）；文字未改色，在底纹上仍有 `5.99:1`；下划线在底纹上 `4.61:1`、相对卡片 `11.18:1`；行内代码框相对底纹保留 `1.48:1`，所以夹在摘录里的代码框依然看得出来，不会被底纹一起吞掉。浅色底纹一个字节都没动（实测仍是 `(248, 210, 208)`、`11.37:1`），两个主题不再共用同一个色相。
 - 这条规则仍是字面量，因为 `::highlight()` 在这里不会对原始元素解析 `var()`，用变量会什么都不画。之所以显式写 `color: inherit`，是为了让文字在将来共用规则若加入浅色文字色时也不会被改色——标记由底纹承担，文字必须和未标记的正文一样可读。底纹本身还可以一条声明就退掉——把 `background-color` 设为 `transparent` 后，下划线实测仍有 `11.18:1`，所以底色是可选项而非必需项。
+**第 6 轮：图标在小尺寸下消失了（4.4.2）。** 原来的标记是用 `currentColor` 填充的 `1.6` 单位描边。Plugin Manager 通过 `<img>` 渲染插件图标，`currentColor` 在 `<img>` 里没有可继承的颜色，会退回黑色而不是主色；而 16px 下，细线轮廓连书签尾部的缺口都糊掉了。
+
+- 重画成实心珊瑚红书签（`#F43B30`），定位圆环用两段 `evenodd` 子路径做出：环带刻意填白，而正中心的圆心是真正的镂空——两种主题下透过圆心看到的是磁贴，而不是在红色页面上贴了一个白圆片。
+- 画布按规范用 `36×36`，且止于图形本身：没有背景矩形、没有圆角、没有阴影——图标外面的磁贴属于面板，在这里画一个只会变成"圆角磁贴里套一个方块"。
+- `419` 字节，不含 `var()`、`<style>`、`<text>` 或动画，可独立解码；以不带 BOM 的 UTF-8 保存，首字节就是根元素的 `<`。
 
 逐版本记录见 [CHANGELOG.md](CHANGELOG.md)，机制说明见 [docs/architecture.md](docs/architecture.md)。
 
@@ -248,7 +253,7 @@ $proj = "C:\Users\EDY\Documents\deepseek-harness\default-workspace\dsh-redmark"
 预期输出：
 
 ```
-Bundle check OK: @local/dsh-redmark@4.4.1
+Bundle check OK: @local/dsh-redmark@4.4.2
 # 17 tests passed
 ```
 

@@ -9,7 +9,7 @@
 [English](README.md) · [中文](README.zh-CN.md)
 
 [![CI](https://github.com/namei2001/dsh-redmark/actions/workflows/ci.yml/badge.svg)](https://github.com/namei2001/dsh-redmark/actions)
-![Version](https://img.shields.io/badge/version-4.4.1-blue)
+![Version](https://img.shields.io/badge/version-4.4.2-blue)
 ![Node](https://img.shields.io/badge/node-%3E%3D18-green)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platform](https://img.shields.io/badge/platform-DSH%20Web%20Bundle-orange)
@@ -71,7 +71,7 @@ This repository is a local DSH Cordis bundle with zero npm dependencies. Key
 ```json
 {
   "name": "@local/dsh-redmark",
-  "version": "4.4.1",
+  "version": "4.4.2",
   "type": "module",
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
@@ -325,6 +325,22 @@ table wrapping its last column.
   light-theme text colour if one is ever added to the shared rule. The fill itself
   is one declaration from being removed: with `background-color: transparent` the
   underline still measures `11.18:1` against the card.
+**Round 6 — the icon disappeared at row size (4.4.2).** The mark was a `1.6`-unit
+outline filled with `currentColor`. Plugin Manager renders a plugin icon through an
+`<img>`, where `currentColor` has no inherited value to resolve against and falls
+back to black rather than the accent, and a hairline silhouette lost its tail notch
+once it was drawn at 16px.
+
+- Redrawn as a solid coral bookmark (`#F43B30`) with the locator ring punched out as
+  two `evenodd` subpaths: the band is filled white on purpose, while the eye in the
+  middle is genuinely unpainted, so the tile shows through the centre in either
+  theme instead of a white puck being glued onto the page.
+- Drawn at the documented `36×36` and stops at the artwork: no background
+  rectangle, no radius, no shadow — the tile around the icon belongs to the panel,
+  and drawing one here would have produced a square inside a rounded tile.
+- `419` bytes, no `var()`, `<style>`, `<text>` or animation, so it decodes as a
+  standalone image; saved as UTF-8 without a BOM so the first byte is the `<` of the
+  root element.
 
 See [CHANGELOG.md](CHANGELOG.md) for the per-version record and
 [docs/architecture.md](docs/architecture.md) for the mechanisms.
@@ -383,7 +399,7 @@ $proj = "C:\Users\EDY\Documents\deepseek-harness\default-workspace\dsh-redmark"
 Expected output:
 
 ```
-Bundle check OK: @local/dsh-redmark@4.4.1
+Bundle check OK: @local/dsh-redmark@4.4.2
 # 17 tests passed
 ```
 
